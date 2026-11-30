@@ -1,0 +1,37 @@
+name: "Rust Game"
+language: "Rust"
+description: "Spieleentwicklung in Rust mit Bevy (ECS), Macroquad oder ggez – inkl. Game-Loop, Fenster- & Vollbildmodus (F11), Asset-Struktur und Tests"
+options:
+  - id: "framework"
+    type: "select"
+    label: "Game-Engine / Framework"
+    description: "Wähle die Engine oder Bibliothek für dein Rust-Spiel"
+    default: "bevy"
+    choices:
+      - value: "bevy"
+        label: "Bevy Engine (ECS, 2D & 3D)"
+        description: "Datenorientierte Rust-Game-Engine mit Entity-Component-System (ECS), modernem wgpu-Renderer, 2D/3D-Support und großem Ökosystem."
+      - value: "macroquad"
+        label: "Macroquad (Leichtgewichtig, 2D & WASM)"
+        description: "Schlanke, sofort startklare Spielebibliothek ohne Boilerplate mit sehr schnellen Kompilierzeiten und direktem WASM-/Browser-Export."
+      - value: "ggez"
+        label: "ggez (2D-Framework, LÖVE-inspiriert)"
+        description: "Klassisches 2D-Spieleframework inspiriert von LÖVE2D mit klarem EventHandler-Lebenszyklus (update/draw), Canvas-Rendering und Audio-Unterstützung."
+  - id: "github_actions"
+    type: "bool"
+    label: "GitHub Actions CI (Fmt, Clippy, Test)"
+    description: "Automatisierter CI-Workflow mit rustfmt, Clippy und Cargo-Tests"
+    default: true
+  - id: "vscode"
+    type: "bool"
+    label: "VS Code Konfiguration (.vscode/)"
+    description: "Empfohlene rust-analyzer Einstellungen und Erweiterungen für VS Code"
+    default: true
+file_conditions:
+  - pattern: ".github/"
+    when: "github_actions"
+  - pattern: ".vscode/"
+    when: "vscode"
+hooks:
+  post_create:
+    - ["cargo", "check"]

@@ -134,6 +134,15 @@ class TestMainWindow(unittest.TestCase):
             self.assertEqual(vscode_scripts.get("compile"), "node esbuild.mjs")
             self.assertEqual(vscode_scripts.get("package"), "npx @vscode/vsce package")
 
+        idx_rust_game = self.window.template_combo.findData("rust-game")
+        self.assertGreaterEqual(idx_rust_game, 0)
+        self.window.template_combo.setCurrentIndex(idx_rust_game)
+        rust_game_scripts = self.window._get_custom_scripts_dict()
+        self.assertEqual(rust_game_scripts.get("main"), "cargo run")
+        self.assertEqual(rust_game_scripts.get("test"), "cargo test")
+        self.assertEqual(rust_game_scripts.get("build"), "cargo build --release")
+        self.assertTrue(self.window.agent_rule_checkboxes["rust_game_standards"].isChecked())
+
     def test_preview_dialog(self):
         """Tests that PreviewDialog loads files and displays content on selection and clicks."""
         # 1. Test dict format as produced by generator.preview()

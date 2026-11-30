@@ -19,6 +19,7 @@ class TestCLI(unittest.TestCase):
         self.assertIn("python-cli", output)
         self.assertIn("node-ts", output)
         self.assertIn("rust-cli", output)
+        self.assertIn("rust-game", output)
 
     def test_generate_default_empty_project_via_cli(self):
         """Verifies generating a project from CLI without -t uses empty-project by default."""
