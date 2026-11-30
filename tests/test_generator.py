@@ -29,6 +29,7 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("dotnet-app", self.manager.templates)
         self.assertIn("rust-cli", self.manager.templates)
         self.assertIn("rust-gui", self.manager.templates)
+        self.assertIn("rust-game", self.manager.templates)
         self.assertIn("node-ts", self.manager.templates)
         self.assertIn("unity-game", self.manager.templates)
         self.assertIn("vscode-extension", self.manager.templates)
@@ -100,6 +101,12 @@ class TestTemplateManager(unittest.TestCase):
         empty_rec = self.manager.get_recommended_agent_configs("empty-project", "Keine")
         self.assertEqual(empty_rec["rules"], ["general_guidelines"])
         self.assertEqual(empty_rec["skills"], ["code-review", "test-runner"])
+
+        # Rust Game recommendations
+        rust_game_rec = self.manager.get_recommended_agent_configs("rust-game", "Rust")
+        self.assertIn("general_guidelines", rust_game_rec["rules"])
+        self.assertIn("rust_standards", rust_game_rec["rules"])
+        self.assertIn("rust_game_standards", rust_game_rec["rules"])
 
     def test_merge_gitignore(self):
         """Verifies intelligent merging of gitignore without duplicates."""
@@ -635,6 +642,55 @@ class TestTemplateManager(unittest.TestCase):
         pkg_tree = json.loads(files_tree["package.json"]["content"])
         self.assertEqual(pkg_tree["main"], "./out/extension.js")
 
+    def test_preview_rust_game(self):
+        """Verifies template rendering and preview for all rust-game framework variants."""
+        import json
+
+        for fw, expected_dep, expected_marker in [
+            ("bevy", 'bevy = "0.20"', "WindowMode::BorderlessFullscreen"),
+            ("macroquad", 'macroquad = "0.4"', "set_fullscreen("),
+            ("ggez", 'ggez = "0.10"', "FullscreenType::Desktop"),
+        ]:
+            ctx = {
+                "project_name": "pixel-quest",
+                "project_slug": "pixel_quest",
+                "description": "Ein 2D Rust-Spiel",
+                "author": "Game Dev",
+                "author_email": "dev@example.com",
+                "license": "MIT",
+                "framework": fw,
+                "github_actions": True,
+                "vscode": True,
+                "enable_git_hooks": False,
+                "enable_agent_configs": True,
+                "selected_agent_rules": [
+                    "general_guidelines",
+                    "rust_standards",
+                    "rust_game_standards",
+                ],
+                "selected_agent_skills": ["code-review"],
+            }
+            files = self.manager.preview("rust-game", ctx)
+            self.assertIn("Cargo.toml", files)
+            self.assertIn("src/main.rs", files)
+            self.assertIn("src/game.rs", files)
+            self.assertIn("assets/audio/.gitkeep", files)
+            self.assertIn("assets/fonts/.gitkeep", files)
+            self.assertIn("assets/sprites/.gitkeep", files)
+            self.assertIn(".github/workflows/ci.yml", files)
+            self.assertIn(".vscode/settings.json", files)
+            self.assertIn(".vscode/extensions.json", files)
+            self.assertIn(".agents/rules/rust_game_standards.md", files)
+            self.assertIn(expected_dep, files["Cargo.toml"]["content"])
+            self.assertIn(expected_marker, files["src/main.rs"]["content"])
+            self.assertIn("F11", files["src/main.rs"]["content"])
+            self.assertIn("GameState", files["src/game.rs"]["content"])
+            self._assert_markdownlint_compliant(files["README.md"]["content"])
+
+            for json_path in (".vscode/settings.json", ".vscode/extensions.json"):
+                parsed = json.loads(files[json_path]["content"])
+                self.assertIsInstance(parsed, dict)
+
     def test_retrofit_functionality(self):
         """Verifies retrofitting hooks and agent configs into an existing project."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1027,6 +1083,9 @@ class TestTemplateManager(unittest.TestCase):
             ("python-gui", {"framework": "pyside6"}),
             ("rust-cli", {}),
             ("rust-gui", {"framework": "egui"}),
+            ("rust-game", {"framework": "bevy"}),
+            ("rust-game", {"framework": "macroquad"}),
+            ("rust-game", {"framework": "ggez"}),
             ("node-ts", {}),
             ("unity-game", {"unity_version": "6000.0", "render_pipeline": "urp", "dimension": "3d"}),
             ("unity-game", {"unity_version": "2022.3", "render_pipeline": "builtin", "dimension": "2d"}),

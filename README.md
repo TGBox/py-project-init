@@ -92,6 +92,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 | **Web Fullstack** | Python + Web (FastAPI & Vite) | Sauberes Monorepo mit FastAPI Backend (`api/`) und modernem Vite React Frontend (`frontend/`), Vitest & Pytest, Docker Compose Setup |
 | **Rust CLI** | Rust (Cargo) | Projektstruktur mit Cargo.toml, Tests, optionaler GitHub Actions Workflow |
 | **Rust GUI** | Rust (Desktop GUI) | Auswahl des GUI-Frameworks (**egui / eframe**, **Iced**, **Tauri**, **Slint**, **GTK4**) mit detaillierten Tooltips |
+| **Rust Game** | Rust (Bevy / Macroquad / ggez) | Auswahl zwischen **Bevy Engine**, **Macroquad** und **ggez**, entkoppelte Spiellogik (`src/game.rs`), Asset-Ordner (`assets/audio`, `assets/fonts`, `assets/sprites`), Fenster- & Vollbildmodus (`F11`), VS Code & GitHub Actions CI |
 | **Go Anwendung** | Go (Go 1.23+) | Go Modules (`go.mod`), Architekturtyp (**CLI-Tool** mit Flags oder **REST API Service** mit `go-chi/chi`), Unit-Tests, optionale GitHub Actions CI & Multi-Stage Distroless Dockerfile |
 | **.NET C# Anwendung** | C# (.NET 8 / 9) | Moderner .NET-Stack, Projekttyp (**Web API / Minimal API**, **CLI-Konsole** oder **Avalonia XAML Desktop UI** mit Vollbildmodus), xUnit-Tests, optionale GitHub Actions CI & Multi-Stage Dockerfile |
 | **Unity C# Game** | C# (Unity Engine) | Saubere Projektstruktur, Unity 6 (LTS) oder 2022.3 LTS, URP oder Built-in, 2D/3D, GameManager, Fenster- & Vollbildmodus (`F11`), Input System, EditMode/PlayMode Tests, Git LFS & `.meta`-Prüfung, optionale GitHub Actions CI |

@@ -1,11 +1,17 @@
 # Changelog
 
+## SemVer v3.3.0
+
+- 2026-11-30 (c77027c): feat: add new rust game-dev templates
+
 ## SemVer v3.2.0
 
-- 2026-11-18 (000b14e): feat: add new empty project template for creating a skeleton project without having to decide on the language up front
+- 2026-11-18 (36b2213): Merge branch 'master' of <https://github.com/TGBox/py-project-init>
+- 2026-11-18 (50559e7): feat: add new empty project template for creating a skeleton project without having to decide on the language up front
 
 ## SemVer v3.1.3
 
+- 2026-11-17 (137a912): feat: add new icon and update spec file
 - 2026-11-12 (7afd8a1): feat: add new template for vscode extension projects
 - 2026-11-03 (991e6e4): fix: update uv.lock
 - 2026-11-02 (8957ffd): Merge pull request #7 from TGBox/linter-extensions

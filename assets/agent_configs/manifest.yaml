@@ -44,6 +44,14 @@ rules:
     languages: ["Rust"]
     default: true
 
+  - id: "rust_game_standards"
+    name: "Rust Game Development Richtlinien"
+    description: "Best Practices für Rust-Spiele (Bevy, Macroquad, ggez): Entkopplung von Logik und Engine, Delta-Time, Fenster- & Vollbildmodus (F11) und Headless-Tests."
+    file: "rules/rust_game_standards.md"
+    languages: ["Rust"]
+    templates: ["rust-game"]
+    default: true
+
   - id: "typescript_standards"
     name: "TypeScript & Node.js Standards"
     description: "Strikte Typisierung, saubere ESM-Module, Vitest Test-Setup und Linter-Konformität."

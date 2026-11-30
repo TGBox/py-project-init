@@ -1,0 +1,325 @@
+mod game;
+
+{% if framework == "macroquad" %}
+use game::{GameState, CONTROLS_HINT, PLAYER_SIZE, WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
+use macroquad::prelude::*;
+
+fn window_conf() -> Conf {
+    Conf {
+        window_title: WINDOW_TITLE.to_owned(),
+        window_width: WINDOW_WIDTH as i32,
+        window_height: WINDOW_HEIGHT as i32,
+        window_resizable: true,
+        fullscreen: false,
+        ..Default::default()
+    }
+}
+
+#[macroquad::main(window_conf)]
+async fn main() {
+    let mut state = GameState::new(WINDOW_WIDTH as f32 / 2.0, WINDOW_HEIGHT as f32 / 2.0);
+    let bg_color = Color::from_rgba(26, 27, 38, 255);
+    let player_color = Color::from_rgba(122, 162, 247, 255);
+    let text_color = Color::from_rgba(192, 202, 245, 255);
+
+    loop {
+        if is_key_pressed(KeyCode::Escape) {
+            break;
+        }
+        if is_key_pressed(KeyCode::F11) {
+            set_fullscreen(state.toggle_fullscreen());
+        }
+
+        let mut dir_x = 0.0_f32;
+        let mut dir_y = 0.0_f32;
+        if is_key_down(KeyCode::A) || is_key_down(KeyCode::Left) {
+            dir_x -= 1.0;
+        }
+        if is_key_down(KeyCode::D) || is_key_down(KeyCode::Right) {
+            dir_x += 1.0;
+        }
+        if is_key_down(KeyCode::W) || is_key_down(KeyCode::Up) {
+            dir_y -= 1.0;
+        }
+        if is_key_down(KeyCode::S) || is_key_down(KeyCode::Down) {
+            dir_y += 1.0;
+        }
+
+        let half = PLAYER_SIZE / 2.0;
+        let max_x = (screen_width() - half).max(half);
+        let max_y = (screen_height() - half).max(half);
+        state.move_player(dir_x, dir_y, get_frame_time(), half, max_x, half, max_y);
+
+        clear_background(bg_color);
+        draw_rectangle(
+            state.player_x - half,
+            state.player_y - half,
+            PLAYER_SIZE,
+            PLAYER_SIZE,
+            player_color,
+        );
+        draw_text("Willkommen bei {{ project_name }}!", 24.0, 40.0, 28.0, WHITE);
+        draw_text(CONTROLS_HINT, 24.0, 72.0, 20.0, text_color);
+
+        next_frame().await;
+    }
+}
+{% elif framework == "ggez" %}
+use game::{GameState, CONTROLS_HINT, PLAYER_SIZE, WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
+use ggez::conf::{FullscreenType, WindowMode, WindowSetup};
+use ggez::event::{self, EventHandler};
+use ggez::glam::Vec2;
+use ggez::graphics::{self, Color, DrawMode, DrawParam, Mesh, Rect, Text};
+use ggez::input::keyboard::KeyInput;
+use ggez::winit::keyboard::{KeyCode, PhysicalKey};
+use ggez::{Context, ContextBuilder, GameResult};
+
+struct MainState {
+    game: GameState,
+}
+
+impl MainState {
+    fn new() -> Self {
+        Self {
+            game: GameState::new(WINDOW_WIDTH as f32 / 2.0, WINDOW_HEIGHT as f32 / 2.0),
+        }
+    }
+}
+
+impl EventHandler for MainState {
+    fn update(&mut self, ctx: &mut Context) -> GameResult {
+        let mut dir_x = 0.0_f32;
+        let mut dir_y = 0.0_f32;
+
+        let is_pressed = |code| {
+            ctx.keyboard
+                .is_physical_key_pressed(&PhysicalKey::Code(code))
+        };
+        if is_pressed(KeyCode::KeyA) || is_pressed(KeyCode::ArrowLeft) {
+            dir_x -= 1.0;
+        }
+        if is_pressed(KeyCode::KeyD) || is_pressed(KeyCode::ArrowRight) {
+            dir_x += 1.0;
+        }
+        if is_pressed(KeyCode::KeyW) || is_pressed(KeyCode::ArrowUp) {
+            dir_y -= 1.0;
+        }
+        if is_pressed(KeyCode::KeyS) || is_pressed(KeyCode::ArrowDown) {
+            dir_y += 1.0;
+        }
+
+        let (width, height) = ctx.gfx.drawable_size();
+        let half = PLAYER_SIZE / 2.0;
+        let dt = ctx.time.delta().as_secs_f32();
+        self.game.move_player(
+            dir_x,
+            dir_y,
+            dt,
+            half,
+            (width - half).max(half),
+            half,
+            (height - half).max(half),
+        );
+        Ok(())
+    }
+
+    fn draw(&mut self, ctx: &mut Context) -> GameResult {
+        let bg_color = Color::from_rgb(26, 27, 38);
+        let player_color = Color::from_rgb(122, 162, 247);
+        let mut canvas = graphics::Canvas::from_frame(ctx, bg_color);
+
+        let half = PLAYER_SIZE / 2.0;
+        let rect = Mesh::new_rectangle(
+            ctx,
+            DrawMode::fill(),
+            Rect::new(-half, -half, PLAYER_SIZE, PLAYER_SIZE),
+            player_color,
+        )?;
+        canvas.draw(&rect, Vec2::new(self.game.player_x, self.game.player_y));
+
+        let mut header = Text::new("Willkommen bei {{ project_name }}!");
+        header.set_scale(24.0);
+        canvas.draw(&header, DrawParam::default().dest(Vec2::new(24.0, 20.0)));
+
+        let mut hint = Text::new(CONTROLS_HINT);
+        hint.set_scale(16.0);
+        canvas.draw(
+            &hint,
+            DrawParam::default()
+                .dest(Vec2::new(24.0, 52.0))
+                .color(Color::from_rgb(192, 202, 245)),
+        );
+
+        canvas.finish(ctx)
+    }
+
+    fn key_down_event(&mut self, ctx: &mut Context, input: KeyInput, repeated: bool) -> GameResult {
+        if !repeated && input.event.physical_key == PhysicalKey::Code(KeyCode::F11) {
+            let mode = if self.game.toggle_fullscreen() {
+                FullscreenType::Desktop
+            } else {
+                FullscreenType::Windowed
+            };
+            ctx.gfx.set_fullscreen(mode)?;
+        }
+
+        if input.event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+            ctx.request_quit();
+        }
+        Ok(())
+    }
+}
+
+fn main() -> GameResult {
+    let (ctx, event_loop) = ContextBuilder::new("{{ project_slug }}", "{{ author | default('Rust Developer', true) }}")
+        .window_setup(WindowSetup::default().title(WINDOW_TITLE))
+        .window_mode(
+            WindowMode::default()
+                .dimensions(WINDOW_WIDTH as f32, WINDOW_HEIGHT as f32)
+                .resizable(true)
+                .fullscreen_type(FullscreenType::Windowed),
+        )
+        .build()?;
+
+    let state = MainState::new();
+    event::run(ctx, event_loop, state)
+}
+{% else %}
+use bevy::app::AppExit;
+use bevy::prelude::*;
+use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResolution};
+use game::{GameState, CONTROLS_HINT, PLAYER_SIZE, WINDOW_HEIGHT, WINDOW_TITLE, WINDOW_WIDTH};
+
+#[derive(Resource)]
+struct AppGameState(GameState);
+
+#[derive(Component)]
+struct Player;
+
+fn main() {
+    App::new()
+        .insert_resource(ClearColor(Color::srgb_u8(26, 27, 38)))
+        .insert_resource(AppGameState(GameState::new(0.0, 0.0)))
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: WINDOW_TITLE.into(),
+                resolution: WindowResolution::new(WINDOW_WIDTH, WINDOW_HEIGHT),
+                mode: WindowMode::Windowed,
+                resizable: true,
+                ..default()
+            }),
+            ..default()
+        }))
+        .add_systems(Startup, setup_scene)
+        .add_systems(Update, (handle_window_controls, move_player_system))
+        .run();
+}
+
+fn setup_scene(mut commands: Commands) {
+    commands.spawn(Camera2d);
+
+    commands.spawn((
+        Player,
+        Sprite::from_color(Color::srgb_u8(122, 162, 247), Vec2::splat(PLAYER_SIZE)),
+        Transform::from_xyz(0.0, 0.0, 0.0),
+    ));
+
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(20.0),
+            top: Val::Px(16.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            ..default()
+        },
+        children![
+            (
+                Text::new("Willkommen bei {{ project_name }}!"),
+                TextFont {
+                    font_size: FontSize::Px(24.0),
+                    ..default()
+                },
+                TextColor(Color::WHITE),
+            ),
+            (
+                Text::new(CONTROLS_HINT),
+                TextFont {
+                    font_size: FontSize::Px(16.0),
+                    ..default()
+                },
+                TextColor(Color::srgb_u8(192, 202, 245)),
+            ),
+        ],
+    ));
+}
+
+fn handle_window_controls(
+    keyboard_input: Res<ButtonInput<KeyCode>>,
+    mut app_state: ResMut<AppGameState>,
+    mut window_query: Query<&mut Window, With<PrimaryWindow>>,
+    mut exit_writer: MessageWriter<AppExit>,
+) {
+    if keyboard_input.just_pressed(KeyCode::Escape) {
+        exit_writer.write(AppExit::Success);
+    }
+
+    if keyboard_input.just_pressed(KeyCode::F11) {
+        let fullscreen = app_state.0.toggle_fullscreen();
+        if let Ok(mut window) = window_query.single_mut() {
+            window.mode = if fullscreen {
+                WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+            } else {
+                WindowMode::Windowed
+            };
+        }
+    }
+}
+
+fn move_player_system(
+    keyboard_input: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
+    mut app_state: ResMut<AppGameState>,
+    window_query: Query<&Window, With<PrimaryWindow>>,
+    mut player_query: Query<&mut Transform, With<Player>>,
+) {
+    let mut dir_x = 0.0_f32;
+    let mut dir_y = 0.0_f32;
+
+    if keyboard_input.pressed(KeyCode::KeyA) || keyboard_input.pressed(KeyCode::ArrowLeft) {
+        dir_x -= 1.0;
+    }
+    if keyboard_input.pressed(KeyCode::KeyD) || keyboard_input.pressed(KeyCode::ArrowRight) {
+        dir_x += 1.0;
+    }
+    if keyboard_input.pressed(KeyCode::KeyW) || keyboard_input.pressed(KeyCode::ArrowUp) {
+        dir_y += 1.0;
+    }
+    if keyboard_input.pressed(KeyCode::KeyS) || keyboard_input.pressed(KeyCode::ArrowDown) {
+        dir_y -= 1.0;
+    }
+
+    let (half_w, half_h) = window_query
+        .single()
+        .map(|w| (w.width() / 2.0, w.height() / 2.0))
+        .unwrap_or((WINDOW_WIDTH as f32 / 2.0, WINDOW_HEIGHT as f32 / 2.0));
+    let half_player = PLAYER_SIZE / 2.0;
+    let bound_x = (half_w - half_player).max(0.0);
+    let bound_y = (half_h - half_player).max(0.0);
+
+    app_state.0.move_player(
+        dir_x,
+        dir_y,
+        time.delta_secs(),
+        -bound_x,
+        bound_x,
+        -bound_y,
+        bound_y,
+    );
+
+    if let Ok(mut transform) = player_query.single_mut() {
+        transform.translation.x = app_state.0.player_x;
+        transform.translation.y = app_state.0.player_y;
+    }
+}
+{% endif %}
