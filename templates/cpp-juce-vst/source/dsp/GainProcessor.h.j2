@@ -1,0 +1,64 @@
+#pragma once
+
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
+
+#include <algorithm>
+#include <cmath>
+
+/**
+ * Real-time safe stereo gain and dry/wet mix processor using smoothed parameter values.
+ */
+class GainProcessor
+{
+public:
+    void prepare(double sampleRate, int samplesPerBlock)
+    {
+        juce::ignoreUnused(samplesPerBlock);
+        const double rampSeconds = 0.02;
+        smoothedGain.reset(sampleRate, rampSeconds);
+        smoothedMix.reset(sampleRate, rampSeconds);
+        smoothedGain.setCurrentAndTargetValue(1.0f);
+        smoothedMix.setCurrentAndTargetValue(1.0f);
+    }
+
+    void reset()
+    {
+        smoothedGain.setCurrentAndTargetValue(smoothedGain.getTargetValue());
+        smoothedMix.setCurrentAndTargetValue(smoothedMix.getTargetValue());
+    }
+
+    void process(juce::AudioBuffer<float>& buffer, float gainDb, float mixPercent, bool bypassed)
+    {
+        if (bypassed)
+        {
+            return;
+        }
+
+        const float targetGain = juce::Decibels::decibelsToGain(gainDb, -60.0f);
+        const float targetMix = std::clamp(mixPercent * 0.01f, 0.0f, 1.0f);
+
+        smoothedGain.setTargetValue(targetGain);
+        smoothedMix.setTargetValue(targetMix);
+
+        const int numChannels = buffer.getNumChannels();
+        const int numSamples = buffer.getNumSamples();
+
+        for (int sample = 0; sample < numSamples; ++sample)
+        {
+            const float gain = smoothedGain.getNextValue();
+            const float mix = smoothedMix.getNextValue();
+
+            for (int channel = 0; channel < numChannels; ++channel)
+            {
+                const float dry = buffer.getSample(channel, sample);
+                const float wet = dry * gain;
+                buffer.setSample(channel, sample, dry + (wet - dry) * mix);
+            }
+        }
+    }
+
+private:
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smoothedGain;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> smoothedMix;
+};

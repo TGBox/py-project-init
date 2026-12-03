@@ -1,0 +1,74 @@
+{% set ptype = plugin_type | default('effect') %}
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+{% if ptype == 'synth' %}
+#include <juce_audio_utils/juce_audio_utils.h>
+{% endif %}
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <memory>
+
+#include "PluginProcessor.h"
+
+/**
+ * Main plugin editor window with resizable layout and APVTS parameter attachments.
+ */
+class PluginAudioProcessorEditor : public juce::AudioProcessorEditor
+{
+public:
+    explicit PluginAudioProcessorEditor(PluginAudioProcessor&);
+    ~PluginAudioProcessorEditor() override = default;
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+private:
+    PluginAudioProcessor& audioProcessor;
+
+    juce::Label titleLabel;
+    juce::Label subtitleLabel;
+
+{% if ptype == 'effect' %}
+    juce::Slider gainSlider;
+    juce::Label gainLabel;
+    juce::Slider mixSlider;
+    juce::Label mixLabel;
+    juce::ToggleButton bypassButton { "Bypass" };
+
+    // Declare APVTS attachments after UI controls so attachments destruct first (reverse order).
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> mixAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
+{% elif ptype == 'synth' %}
+    juce::Slider gainSlider;
+    juce::Label gainLabel;
+    juce::Slider attackSlider;
+    juce::Label attackLabel;
+    juce::Slider decaySlider;
+    juce::Label decayLabel;
+    juce::Slider sustainSlider;
+    juce::Label sustainLabel;
+    juce::Slider releaseSlider;
+    juce::Label releaseLabel;
+    juce::MidiKeyboardComponent keyboardComponent;
+
+    // Declare APVTS attachments after UI controls so attachments destruct first (reverse order).
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attackAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> decayAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sustainAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> releaseAttachment;
+{% elif ptype == 'midi_fx' %}
+    juce::Slider transposeSlider;
+    juce::Label transposeLabel;
+    juce::Slider velocitySlider;
+    juce::Label velocityLabel;
+
+    // Declare APVTS attachments after UI controls so attachments destruct first (reverse order).
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> transposeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> velocityAttachment;
+{% endif %}
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginAudioProcessorEditor)
+};

@@ -1,0 +1,121 @@
+#pragma once
+
+#include <juce_audio_basics/juce_audio_basics.h>
+
+#include <cmath>
+
+/**
+ * Sound descriptor accepted by SimpleSynthVoice.
+ */
+class SimpleSynthSound : public juce::SynthesiserSound
+{
+public:
+    bool appliesToNote(int midiNoteNumber) override
+    {
+        juce::ignoreUnused(midiNoteNumber);
+        return true;
+    }
+
+    bool appliesToChannel(int midiChannel) override
+    {
+        juce::ignoreUnused(midiChannel);
+        return true;
+    }
+};
+
+/**
+ * Real-time safe polyphonic synthesizer voice with phase-accumulated oscillator and ADSR envelope.
+ */
+class SimpleSynthVoice : public juce::SynthesiserVoice
+{
+public:
+    bool canPlaySound(juce::SynthesiserSound* sound) override
+    {
+        return dynamic_cast<SimpleSynthSound*>(sound) != nullptr;
+    }
+
+    void prepareToPlay(double sampleRate, int samplesPerBlock)
+    {
+        juce::ignoreUnused(samplesPerBlock);
+        adsr.setSampleRate(sampleRate);
+    }
+
+    void updateAdsr(float attackSeconds, float decaySeconds, float sustainLevel, float releaseSeconds)
+    {
+        adsrParams.attack = attackSeconds;
+        adsrParams.decay = decaySeconds;
+        adsrParams.sustain = sustainLevel;
+        adsrParams.release = releaseSeconds;
+        adsr.setParameters(adsrParams);
+    }
+
+    void startNote(int midiNoteNumber, float velocity, juce::SynthesiserSound* sound, int currentPitchWheelPosition) override
+    {
+        juce::ignoreUnused(sound, currentPitchWheelPosition);
+        const double cyclesPerSecond = juce::MidiMessage::getMidiNoteInHertz(midiNoteNumber);
+        const double cyclesPerSample = cyclesPerSecond / getSampleRate();
+        angleDelta = cyclesPerSample * juce::MathConstants<double>::twoPi;
+        level = static_cast<double>(velocity) * 0.25;
+        adsr.noteOn();
+    }
+
+    void stopNote(float velocity, bool allowTailOff) override
+    {
+        juce::ignoreUnused(velocity);
+        adsr.noteOff();
+        if (! allowTailOff || ! adsr.isActive())
+        {
+            clearCurrentNote();
+        }
+    }
+
+    void pitchWheelMoved(int newPitchWheelValue) override
+    {
+        juce::ignoreUnused(newPitchWheelValue);
+    }
+
+    void controllerMoved(int controllerNumber, int newControllerValue) override
+    {
+        juce::ignoreUnused(controllerNumber, newControllerValue);
+    }
+
+    void renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int startSample, int numSamples) override
+    {
+        if (! isVoiceActive())
+        {
+            return;
+        }
+
+        while (--numSamples >= 0)
+        {
+            const float env = adsr.getNextSample();
+            const float sampleValue = static_cast<float>(std::sin(currentAngle) * level) * env;
+
+            for (int channel = 0; channel < outputBuffer.getNumChannels(); ++channel)
+            {
+                outputBuffer.addSample(channel, startSample, sampleValue);
+            }
+
+            currentAngle += angleDelta;
+            if (currentAngle >= juce::MathConstants<double>::twoPi)
+            {
+                currentAngle -= juce::MathConstants<double>::twoPi;
+            }
+
+            ++startSample;
+
+            if (! adsr.isActive())
+            {
+                clearCurrentNote();
+                break;
+            }
+        }
+    }
+
+private:
+    double currentAngle = 0.0;
+    double angleDelta = 0.0;
+    double level = 0.0;
+    juce::ADSR adsr;
+    juce::ADSR::Parameters adsrParams { 0.01f, 0.2f, 0.8f, 0.3f };
+};

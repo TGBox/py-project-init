@@ -1,0 +1,74 @@
+{% set ptype = plugin_type | default('effect') %}
+{% set jsrc = juce_source | default('fetchcontent') %}
+{% set cpp_std = cpp_standard | default('20') %}
+{% set with_tests = enable_tests | default(true) %}
+# {{ project_name }}
+
+{{ description or 'Audio-Plugin auf Basis von C++ und JUCE 8 (VST3 / AU / Standalone).' }}
+
+## Architektur & Plugin-Typ
+
+{% if ptype == 'synth' %}
+- **Typ:** Polyphoner Synthesizer / Instrument (`IS_SYNTH TRUE`, 8 Stimmen mit ADSR-Hüllkurve und integrierter Bildschirm-Klaviatur)
+{% elif ptype == 'midi_fx' %}
+- **Typ:** MIDI-Effekt (`IS_MIDI_EFFECT TRUE`, Echtzeit-Transposer & Velocity-Skalierung)
+{% else %}
+- **Typ:** Stereo Audio-Effekt (geglätteter `GainProcessor` mit Gain, Dry/Wet Mix und Bypass)
+{% endif %}
+- **C++-Standard:** C++{{ cpp_std }}
+- **Parameter-Management:** `juce::AudioProcessorValueTreeState` (APVTS) mit XML-State-Persistenz
+
+## Voraussetzungen
+
+- **CMake:** Version >= 3.22
+- **C++-Compiler:** MSVC (Visual Studio 2022), Clang oder GCC mit C++{{ cpp_std }}-Unterstützung
+- **Git:** Für {{ 'das JUCE-Submodul' if jsrc == 'submodule' else 'CMake FetchContent' }}
+
+{% if jsrc == 'submodule' %}
+### JUCE Submodule initialisieren
+
+Da `external/JUCE` als Git-Submodule eingebunden wird, binde JUCE einmalig vor dem ersten Build ein:
+
+```bash
+git submodule add https://github.com/juce-framework/JUCE.git external/JUCE
+git submodule update --init --recursive
+```
+
+{% endif %}
+## Build & Tests
+
+Projekt mit CMake konfigurieren und kompilieren:
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+{% if with_tests %}
+ctest --test-dir build -C Release --output-on-failure
+{% endif %}
+```
+
+Alternativ können die vordefinierten Presets aus `CMakePresets.json` verwendet werden:
+
+```bash
+cmake --preset release
+cmake --build --preset release
+{% if with_tests %}
+ctest --preset release
+{% endif %}
+```
+
+## Plugin-Installationspfade (VST3)
+
+Nach einem erfolgreichen Release-Build befinden sich die gebauten Artefakte unter `build/{{ project_slug }}_artefacts/Release/`. Für den Test in einer DAW (z. B. Reaper, Ableton Live, Cubase, FL Studio) können die `.vst3`-Bundles in den jeweiligen Systemordner kopiert werden (oder per `-DCOPY_PLUGIN_AFTER_BUILD=TRUE` automatisch kopiert werden):
+
+- **Windows:** `C:\Program Files\Common Files\VST3`
+- **macOS:** `~/Library/Audio/Plug-Ins/VST3`
+- **Linux:** `~/.vst3`
+
+Tipp: Nutze [pluginval](https://github.com/Tracktion/pluginval), um das gebaute VST3-Plugin automatisiert auf Host-Kompatibilität, Thread-Sicherheit und Parameter-Automationen zu prüfen.
+
+## Hinweise zu JUCE-Lizenzen & IDs
+
+- **Plugin-IDs:** Passe `PLUGIN_MANUFACTURER_CODE` und `PLUGIN_CODE` in `CMakeLists.txt` vor einer Veröffentlichung auf eindeutige 4-Zeichen-Codes an.
+- **JUCE-Lizenz:** JUCE 8 steht wahlweise unter der **GPLv3** (Open Source) oder einer kommerziellen/kostenlosen **JUCE Personal/Indie/Pro**-Lizenz zur Verfügung.
+

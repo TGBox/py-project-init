@@ -1,0 +1,130 @@
+{% set ptype = plugin_type | default('effect') %}
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "PluginProcessor.h"
+
+#include <cmath>
+
+TEST_CASE("PluginAudioProcessor initializes with expected name and parameter defaults", "[processor]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    PluginAudioProcessor processor;
+
+    REQUIRE(processor.getName() == "{{ project_name }}");
+{% if ptype == 'effect' %}
+    REQUIRE(processor.apvts.getRawParameterValue("gain")->load() == Catch::Approx(0.0f));
+    REQUIRE(processor.apvts.getRawParameterValue("mix")->load() == Catch::Approx(100.0f));
+    REQUIRE(processor.apvts.getRawParameterValue("bypass")->load() == Catch::Approx(0.0f));
+{% elif ptype == 'synth' %}
+    REQUIRE(processor.acceptsMidi());
+    REQUIRE(processor.apvts.getRawParameterValue("gain")->load() == Catch::Approx(-6.0f));
+    REQUIRE(processor.apvts.getRawParameterValue("attack")->load() == Catch::Approx(0.02f));
+{% elif ptype == 'midi_fx' %}
+    REQUIRE(processor.acceptsMidi());
+    REQUIRE(processor.producesMidi());
+    REQUIRE(processor.isMidiEffect());
+    REQUIRE(processor.apvts.getRawParameterValue("transpose")->load() == Catch::Approx(0.0f));
+    REQUIRE(processor.apvts.getRawParameterValue("velocity")->load() == Catch::Approx(100.0f));
+{% endif %}
+}
+
+TEST_CASE("PluginAudioProcessor processes blocks cleanly without NaN or Inf", "[dsp]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    PluginAudioProcessor processor;
+    const double sampleRate = 48000.0;
+    const int blockSize = 256;
+    processor.prepareToPlay(sampleRate, blockSize);
+
+    juce::AudioBuffer<float> buffer(2, blockSize);
+    juce::MidiBuffer midi;
+
+{% if ptype == 'effect' %}
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    {
+        for (int i = 0; i < blockSize; ++i)
+        {
+            buffer.setSample(ch, i, 0.5f);
+        }
+    }
+
+    processor.processBlock(buffer, midi);
+
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    {
+        for (int i = 0; i < blockSize; ++i)
+        {
+            const float sample = buffer.getSample(ch, i);
+            REQUIRE(std::isfinite(sample));
+            REQUIRE(sample == Catch::Approx(0.5f).margin(0.05f));
+        }
+    }
+{% elif ptype == 'synth' %}
+    buffer.clear();
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), 0);
+    processor.processBlock(buffer, midi);
+
+    float maxAbs = 0.0f;
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    {
+        for (int i = 0; i < blockSize; ++i)
+        {
+            const float sample = buffer.getSample(ch, i);
+            REQUIRE(std::isfinite(sample));
+            maxAbs = std::max(maxAbs, std::abs(sample));
+        }
+    }
+    REQUIRE(maxAbs > 0.0f);
+{% elif ptype == 'midi_fx' %}
+    buffer.clear();
+    if (auto* param = processor.apvts.getParameter("transpose"))
+    {
+        param->setValueNotifyingHost(param->convertTo0to1(12.0f));
+    }
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), 0);
+    processor.processBlock(buffer, midi);
+
+    bool foundTransposedNote = false;
+    for (const auto metadata : midi)
+    {
+        const auto msg = metadata.getMessage();
+        if (msg.isNoteOn() && msg.getNoteNumber() == 72)
+        {
+            foundTransposedNote = true;
+        }
+    }
+    REQUIRE(foundTransposedNote);
+{% endif %}
+}
+
+TEST_CASE("PluginAudioProcessor persists and restores state", "[state]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    PluginAudioProcessor processor;
+
+{% if ptype == 'effect' %}
+    const char* paramId = "mix";
+    const float targetVal = 42.0f;
+{% elif ptype == 'synth' %}
+    const char* paramId = "sustain";
+    const float targetVal = 0.45f;
+{% elif ptype == 'midi_fx' %}
+    const char* paramId = "velocity";
+    const float targetVal = 150.0f;
+{% endif %}
+
+    if (auto* param = processor.apvts.getParameter(paramId))
+    {
+        param->setValueNotifyingHost(param->convertTo0to1(targetVal));
+    }
+
+    juce::MemoryBlock stateData;
+    processor.getStateInformation(stateData);
+    REQUIRE(stateData.getSize() > 0);
+
+    PluginAudioProcessor restored;
+    restored.setStateInformation(stateData.getData(), static_cast<int>(stateData.getSize()));
+    REQUIRE(restored.apvts.getRawParameterValue(paramId)->load() == Catch::Approx(targetVal).margin(0.5f));
+}
+

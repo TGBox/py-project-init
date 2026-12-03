@@ -90,6 +90,18 @@ except Exception:
     pass
 EOF
 )
+elif [ -f "CMakeLists.txt" ]; then
+  CURRENT_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import re
+try:
+    with open('CMakeLists.txt', 'r', encoding='utf-8') as f:
+        m = re.search(r'project\s*\([^)]*?\bVERSION\s+(\d+\.\d+\.\d+)', f.read(), flags=re.IGNORECASE | re.DOTALL)
+        if m:
+            print(m.group(1))
+except Exception:
+    pass
+EOF
+)
 fi
 
 if [ -z "$CURRENT_VERSION" ]; then
@@ -433,6 +445,43 @@ if m:
 "
     git add ProjectSettings/ProjectSettings.asset
   fi
+
+  # ---------------------------------------------------------------------------
+  # CMake-Projekt (CMakeLists.txt)
+  # ---------------------------------------------------------------------------
+  if [ -f "CMakeLists.txt" ]; then
+    "$PYTHON_BIN" -c "
+import re
+
+part = '$BUMP'
+file = 'CMakeLists.txt'
+
+with open(file, 'r', encoding='utf-8') as f:
+    content = f.read()
+
+m = re.search(r'(project\s*\([^)]*?\bVERSION\s+)(\d+)\.(\d+)\.(\d+)', content, flags=re.IGNORECASE | re.DOTALL)
+if m:
+    major, minor, patch = int(m.group(2)), int(m.group(3)), int(m.group(4))
+    if part == 'major':
+        major += 1
+        minor = 0
+        patch = 0
+    elif part == 'minor':
+        minor += 1
+        patch = 0
+    elif part == 'patch':
+        patch += 1
+
+    new_ver = f'{major}.{minor}.{patch}'
+    content = content[:m.start()] + f'{m.group(1)}{new_ver}' + content[m.end():]
+
+    with open(file, 'w', encoding='utf-8') as f:
+        f.write(content)
+
+    print(f'CMakeLists.txt: {m.group(2)}.{m.group(3)}.{m.group(4)} -> {new_ver}')
+"
+    git add CMakeLists.txt
+  fi
 fi
 
 # -----------------------------------------------------------------------------
@@ -493,7 +542,7 @@ for line in raw.splitlines():
         curr["files"].append(line.strip())
 
 def get_version_at_commit(commit_hash):
-    for fname in ("pyproject.toml", "package.json", "Cargo.toml"):
+    for fname in ("pyproject.toml", "package.json", "Cargo.toml", "CMakeLists.txt"):
         try:
             content = subprocess.check_output(
                 ["git", "show", f"{commit_hash}:{fname}"],
@@ -508,12 +557,16 @@ def get_version_at_commit(commit_hash):
                 data = json.loads(content)
                 if "version" in data:
                     return str(data["version"])
+            elif fname == "CMakeLists.txt":
+                m = re.search(r'project\s*\([^)]*?\bVERSION\s+(\d+\.\d+\.\d+)', content, flags=re.IGNORECASE | re.DOTALL)
+                if m:
+                    return m.group(1)
         except Exception:
             pass
     return None
 
 def get_current_working_version():
-    for fname in ("pyproject.toml", "package.json", "Cargo.toml"):
+    for fname in ("pyproject.toml", "package.json", "Cargo.toml", "CMakeLists.txt"):
         try:
             if fname in ("pyproject.toml", "Cargo.toml") and os.path.isfile(fname):
                 with open(fname, "r", encoding="utf-8") as f:
@@ -525,6 +578,11 @@ def get_current_working_version():
                     data = json.load(f)
                     if "version" in data:
                         return str(data["version"])
+            elif fname == "CMakeLists.txt" and os.path.isfile("CMakeLists.txt"):
+                with open("CMakeLists.txt", "r", encoding="utf-8") as f:
+                    m = re.search(r'project\s*\([^)]*?\bVERSION\s+(\d+\.\d+\.\d+)', f.read(), flags=re.IGNORECASE | re.DOTALL)
+                    if m:
+                        return m.group(1)
         except Exception:
             pass
     return None
@@ -537,7 +595,7 @@ working_ver = get_current_working_version()
 
 for i, c in enumerate(commits):
     is_latest = (i == len(commits) - 1)
-    touched = any(f in ("pyproject.toml", "package.json", "Cargo.toml") for f in c["files"])
+    touched = any(f in ("pyproject.toml", "package.json", "Cargo.toml", "CMakeLists.txt") for f in c["files"])
     
     if is_latest and working_ver:
         # Neueste Version aus Arbeitskopie übernehmen (falls soeben gebumpt oder vorhanden)
@@ -620,6 +678,18 @@ except Exception:
     pass
 EOF
 )
+  elif [ -f "CMakeLists.txt" ]; then
+    TAG_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import re
+try:
+    with open('CMakeLists.txt', 'r', encoding='utf-8') as f:
+        m = re.search(r'project\s*\([^)]*?\bVERSION\s+(\d+\.\d+\.\d+)', f.read(), flags=re.IGNORECASE | re.DOTALL)
+        if m:
+            print(m.group(1))
+except Exception:
+    pass
+EOF
+)
   fi
 
   if [ -z "$TAG_VERSION" ] && [ -n "$NEW_VERSION" ]; then
@@ -638,4 +708,4 @@ EOF
   fi
 fi
 
-
+

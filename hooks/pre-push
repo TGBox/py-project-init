@@ -491,6 +491,12 @@ if [ "$SKIP_TESTS" = "0" ]; then
             echo "FEHLER: dotnet test vor dem Push fehlgeschlagen. Push abgebrochen." >&2
             exit 1
         }
+    elif [ -f "CMakeLists.txt" ] && [ -d "build" ] && command -v ctest >/dev/null 2>&1; then
+        echo "Führe ctest vor dem Push aus..."
+        ctest --test-dir build --output-on-failure || {
+            echo "FEHLER: ctest vor dem Push fehlgeschlagen. Push abgebrochen." >&2
+            exit 1
+        }
     fi
 fi
 
@@ -544,6 +550,18 @@ import re
 try:
     with open('ProjectSettings/ProjectSettings.asset', 'r', encoding='utf-8') as f:
         m = re.search(r'bundleVersion:\s*["\']?(\d+\.\d+\.\d+)["\']?', f.read())
+        if m:
+            print(m.group(1))
+except Exception:
+    pass
+EOF
+)
+    elif [ -f "CMakeLists.txt" ] && [ -n "$PYTHON_BIN" ]; then
+        CURRENT_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import re
+try:
+    with open('CMakeLists.txt', 'r', encoding='utf-8') as f:
+        m = re.search(r'project\s*\([^)]*?\bVERSION\s+(\d+\.\d+\.\d+)', f.read(), flags=re.IGNORECASE | re.DOTALL)
         if m:
             print(m.group(1))
 except Exception:
@@ -615,6 +633,8 @@ if [ "$BUILD_EXE" = "true" ]; then
             BUILD_CMD="cargo build --release"
         elif ([ -f "*.sln" ] || compgen -G "*.sln" >/dev/null 2>&1 || compgen -G "*/*.csproj" >/dev/null 2>&1) && command -v dotnet >/dev/null 2>&1; then
             BUILD_CMD="dotnet publish -c Release"
+        elif [ -f "CMakeLists.txt" ] && command -v cmake >/dev/null 2>&1; then
+            BUILD_CMD="cmake -B build && cmake --build build --config Release"
         fi
     fi
 
