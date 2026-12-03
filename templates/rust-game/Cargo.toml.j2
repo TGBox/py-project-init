@@ -1,0 +1,28 @@
+[package]
+name = "{{ project_name }}"
+version = "0.1.0"
+edition = "2021"
+description = "{{ description }}"
+{% if author %}
+authors = ["{{ author }}{% if author_email %} <{{ author_email }}>{% endif %}"]
+{% endif %}
+{% if license %}
+license = "{{ license }}"
+{% endif %}
+
+[dependencies]
+{% if framework == "macroquad" %}
+macroquad = "0.4"
+{% elif framework == "ggez" %}
+ggez = "0.10"
+{% else %}
+bevy = "0.20"
+{% endif %}
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+

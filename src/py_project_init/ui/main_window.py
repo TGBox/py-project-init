@@ -2186,6 +2186,7 @@ class MainWindow(QMainWindow):
             "<p><b>Funktionen:</b></p>"
             "<ul>"
             "<li>Unterstützt Python (CLI, FastAPI, GUI), Rust (CLI, GUI), Node/TypeScript, Go, C# (.NET/Unity) und C++ (JUCE VST)</li>"
+            "<li>Unterstützt Python (CLI, FastAPI, GUI), Rust (CLI, GUI, Game) und Node/TypeScript</li>"
             "<li>Optimierte Pipeline: uv init → uv venv → git init mit Git-Hooks (SemVer, Conventional Commits)</li>"
             "<li>Modulare Generierung von Coding-Agent-Regeln und Skills (.agents/ & AGENTS.md)</li>"
             "<li>Interaktive Live-Vorschau: Virtuelle Dateistruktur und Syntax-Inhalte vor der Erstellung prüfen</li>"
