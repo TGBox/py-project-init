@@ -43,7 +43,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Bereits existierende Repositories mit Commits werden geschützt und nicht überschrieben. Leere Repositories werden wiederverwendet.
 - **Headless CLI-Modus:**
   - Vollständige Steuerung über die Kommandozeile für Scripting und CI/CD ohne GUI-Zwang.
-- **System-Tool-Prüfung:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`) im System-PATH.
+- **System-Tool-Prüfung:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`, `cmake`) im System-PATH.
 - **Echtzeit-Validierung:** Sofortige Prüfung des Projektnamens auf Konventionen (nur Buchstaben, Ziffern, `-` und `_`, muss mit einem Buchstaben beginnen).
 - **Optimierte Pipeline (`uv init` → `uv venv` → `git init`):**
   - Deklarative `pre_init`-Hooks in `template.yaml` (z. B. automatisches `uv init` und `uv venv`).
@@ -95,6 +95,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 | **Go Anwendung** | Go (Go 1.23+) | Go Modules (`go.mod`), Architekturtyp (**CLI-Tool** mit Flags oder **REST API Service** mit `go-chi/chi`), Unit-Tests, optionale GitHub Actions CI & Multi-Stage Distroless Dockerfile |
 | **.NET C# Anwendung** | C# (.NET 8 / 9) | Moderner .NET-Stack, Projekttyp (**Web API / Minimal API**, **CLI-Konsole** oder **Avalonia XAML Desktop UI** mit Vollbildmodus), xUnit-Tests, optionale GitHub Actions CI & Multi-Stage Dockerfile |
 | **Unity C# Game** | C# (Unity Engine) | Saubere Projektstruktur, Unity 6 (LTS) oder 2022.3 LTS, URP oder Built-in, 2D/3D, GameManager, Fenster- & Vollbildmodus (`F11`), Input System, EditMode/PlayMode Tests, Git LFS & `.meta`-Prüfung, optionale GitHub Actions CI |
+| **C++ JUCE VST Plugin** | C++ (JUCE 8 / CMake) | Audio-Effekt, Synthesizer oder MIDI-FX für VST3 / AU / Standalone, APVTS-Parameter, echtzeitsichere DSP-Pipeline, Catch2 Unit-Tests, `.clang-format`, VS Code CMake-Setup & Cross-Platform GitHub Actions CI |
 | **Node/TypeScript** | TypeScript (npm / Node.js) | Modernes TS-Setup, Vitest, optionale GitHub Actions CI & Dockerfile |
 
 ---

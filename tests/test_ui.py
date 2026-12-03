@@ -134,6 +134,16 @@ class TestMainWindow(unittest.TestCase):
             self.assertEqual(vscode_scripts.get("compile"), "node esbuild.mjs")
             self.assertEqual(vscode_scripts.get("package"), "npx @vscode/vsce package")
 
+        idx_juce = self.window.template_combo.findData("cpp-juce-vst")
+        self.assertGreaterEqual(idx_juce, 0)
+        self.window.template_combo.setCurrentIndex(idx_juce)
+        juce_scripts = self.window._get_custom_scripts_dict()
+        self.assertEqual(juce_scripts.get("configure"), "cmake -B build")
+        self.assertEqual(juce_scripts.get("build"), "cmake --build build --config Release")
+        self.assertEqual(juce_scripts.get("test"), "ctest --test-dir build -C Release --output-on-failure")
+        self.assertEqual(juce_scripts.get("format"), "clang-format -i source/*.h source/*.cpp")
+        self.assertTrue(self.window.agent_rule_checkboxes["cpp_juce_vst_standards"].isChecked())
+
     def test_preview_dialog(self):
         """Tests that PreviewDialog loads files and displays content on selection and clicks."""
         # 1. Test dict format as produced by generator.preview()

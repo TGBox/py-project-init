@@ -32,6 +32,7 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("node-ts", self.manager.templates)
         self.assertIn("unity-game", self.manager.templates)
         self.assertIn("vscode-extension", self.manager.templates)
+        self.assertIn("cpp-juce-vst", self.manager.templates)
 
     def test_get_available_hooks(self):
         """Ensures hooks are discovered with metadata."""
@@ -95,6 +96,13 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("typescript_standards", vscode_rec["rules"])
         self.assertIn("vscode_extension_guidelines", vscode_rec["rules"])
         self.assertNotIn("web_frontend_standards", vscode_rec["rules"])
+
+        # C++ JUCE VST recommendations
+        juce_rec = self.manager.get_recommended_agent_configs("cpp-juce-vst", "C++")
+        self.assertIn("general_guidelines", juce_rec["rules"])
+        self.assertIn("cpp_juce_vst_standards", juce_rec["rules"])
+        self.assertIn("code-review", juce_rec["skills"])
+        self.assertIn("test-runner", juce_rec["skills"])
 
         # Empty Project recommendations (no language chosen)
         empty_rec = self.manager.get_recommended_agent_configs("empty-project", "Keine")
@@ -635,6 +643,109 @@ class TestTemplateManager(unittest.TestCase):
         pkg_tree = json.loads(files_tree["package.json"]["content"])
         self.assertEqual(pkg_tree["main"], "./out/extension.js")
 
+    def test_preview_cpp_juce_vst(self):
+        """Verifies template rendering and preview for cpp-juce-vst variants."""
+        import json
+
+        # 1. Audio-Effekt + FetchContent + C++20 + VST3/Standalone + Tests + CI + VS Code
+        ctx_fx = {
+            "project_name": "my-gain-fx",
+            "project_slug": "my_gain_fx",
+            "description": "Stereo Gain VST3 Plugin",
+            "author": "Audio Dev",
+            "plugin_type": "effect",
+            "juce_source": "fetchcontent",
+            "cpp_standard": "20",
+            "plugin_formats": "vst3_standalone",
+            "enable_tests": True,
+            "github_actions": True,
+            "vscode": True,
+            "enable_agent_configs": True,
+            "selected_agent_rules": ["general_guidelines", "cpp_juce_vst_standards"],
+            "selected_agent_skills": ["code-review", "test-runner"],
+        }
+        files_fx = self.manager.preview("cpp-juce-vst", ctx_fx)
+        self.assertIn("CMakeLists.txt", files_fx)
+        self.assertIn("CMakePresets.json", files_fx)
+        self.assertIn(".clang-format", files_fx)
+        self.assertIn(".gitignore", files_fx)
+        self.assertIn("README.md", files_fx)
+        self.assertIn("source/PluginProcessor.h", files_fx)
+        self.assertIn("source/PluginProcessor.cpp", files_fx)
+        self.assertIn("source/PluginEditor.h", files_fx)
+        self.assertIn("source/PluginEditor.cpp", files_fx)
+        self.assertIn("source/dsp/GainProcessor.h", files_fx)
+        self.assertNotIn("source/dsp/SynthVoice.h", files_fx)
+        self.assertNotIn("source/dsp/MidiTransposer.h", files_fx)
+        self.assertIn("tests/CMakeLists.txt", files_fx)
+        self.assertIn("tests/PluginProcessorTest.cpp", files_fx)
+        self.assertIn(".github/workflows/ci.yml", files_fx)
+        self.assertIn(".vscode/extensions.json", files_fx)
+        self.assertIn(".vscode/settings.json", files_fx)
+        self.assertIn(".vscode/tasks.json", files_fx)
+        self.assertIn(".agents/rules/cpp_juce_vst_standards.md", files_fx)
+
+        cmake_fx = files_fx["CMakeLists.txt"]["content"]
+        self.assertIn("FetchContent", cmake_fx)
+        self.assertIn("JUCE", cmake_fx)
+        self.assertIn("VST3 Standalone", cmake_fx)
+        self.assertIn("CMAKE_CXX_STANDARD 20", cmake_fx)
+
+        proc_cpp = files_fx["source/PluginProcessor.cpp"]["content"]
+        self.assertIn("ScopedNoDenormals", proc_cpp)
+
+        for rel_path, entry in files_fx.items():
+            if rel_path.endswith(".json") and not entry["is_dir"]:
+                parsed = json.loads(entry["content"])
+                self.assertIsInstance(parsed, dict)
+
+        self._assert_markdownlint_compliant(files_fx["README.md"]["content"])
+
+        # 2. Synthesizer + Submodule + C++17 + VST3/AU/Standalone + Tests disabled
+        ctx_synth = {
+            "project_name": "poly-synth",
+            "project_slug": "poly_synth",
+            "author": "Audio Dev",
+            "plugin_type": "synth",
+            "juce_source": "submodule",
+            "cpp_standard": "17",
+            "plugin_formats": "vst3_au_standalone",
+            "enable_tests": False,
+            "github_actions": True,
+            "vscode": False,
+        }
+        files_synth = self.manager.preview("cpp-juce-vst", ctx_synth)
+        self.assertIn("source/dsp/SynthVoice.h", files_synth)
+        self.assertNotIn("source/dsp/GainProcessor.h", files_synth)
+        self.assertNotIn("tests/CMakeLists.txt", files_synth)
+        self.assertNotIn("tests/PluginProcessorTest.cpp", files_synth)
+        self.assertNotIn(".vscode/tasks.json", files_synth)
+        cmake_synth = files_synth["CMakeLists.txt"]["content"]
+        self.assertIn("add_subdirectory(external/JUCE)", cmake_synth)
+        self.assertIn("IS_SYNTH TRUE", cmake_synth)
+        self.assertIn("AU", cmake_synth)
+        self.assertIn("CMAKE_CXX_STANDARD 17", cmake_synth)
+        self._assert_markdownlint_compliant(files_synth["README.md"]["content"])
+
+        # 3. MIDI-FX + VST3 only
+        ctx_midi = {
+            "project_name": "midi-transposer",
+            "project_slug": "midi_transposer",
+            "plugin_type": "midi_fx",
+            "juce_source": "fetchcontent",
+            "cpp_standard": "20",
+            "plugin_formats": "vst3_only",
+            "enable_tests": True,
+        }
+        files_midi = self.manager.preview("cpp-juce-vst", ctx_midi)
+        self.assertIn("source/dsp/MidiTransposer.h", files_midi)
+        self.assertNotIn("source/dsp/GainProcessor.h", files_midi)
+        self.assertNotIn("source/dsp/SynthVoice.h", files_midi)
+        cmake_midi = files_midi["CMakeLists.txt"]["content"]
+        self.assertIn("IS_MIDI_EFFECT TRUE", cmake_midi)
+        self.assertIn("NEEDS_MIDI_OUTPUT TRUE", cmake_midi)
+        self.assertIn("set(PLUGIN_FORMATS VST3)", cmake_midi)
+
     def test_retrofit_functionality(self):
         """Verifies retrofitting hooks and agent configs into an existing project."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1033,6 +1144,9 @@ class TestTemplateManager(unittest.TestCase):
             ("vscode-extension", {"extension_type": "command", "bundler": "esbuild"}),
             ("vscode-extension", {"extension_type": "webview", "bundler": "esbuild"}),
             ("vscode-extension", {"extension_type": "treeview", "bundler": "tsc"}),
+            ("cpp-juce-vst", {"plugin_type": "effect", "juce_source": "fetchcontent", "cpp_standard": "20", "plugin_formats": "vst3_standalone", "enable_tests": True}),
+            ("cpp-juce-vst", {"plugin_type": "synth", "juce_source": "submodule", "cpp_standard": "17", "plugin_formats": "vst3_au_standalone", "enable_tests": False}),
+            ("cpp-juce-vst", {"plugin_type": "midi_fx", "juce_source": "fetchcontent", "cpp_standard": "20", "plugin_formats": "vst3_only", "enable_tests": True}),
         ]
 
         for t_id, extra_ctx in variants:

@@ -44,7 +44,7 @@ def run_cli(args: list[str] | None = None) -> int:
     parser.add_argument(
         "-t",
         "--template",
-        help="Vorlagen-ID (z. B. python-cli, python-fastapi, node-ts, rust-cli)",
+        help="Vorlagen-ID (z. B. python-cli, python-fastapi, node-ts, rust-cli, cpp-juce-vst)",
     )
     parser.add_argument(
         "-p",

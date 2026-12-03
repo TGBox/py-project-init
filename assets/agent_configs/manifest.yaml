@@ -91,6 +91,14 @@ rules:
     templates: ["unity-game"]
     default: true
 
+  - id: "cpp_juce_vst_standards"
+    name: "C++ & JUCE VST-Plugin Richtlinien"
+    description: "Echtzeitsichere Audio-Threads (processBlock ohne Allokationen/Locks), APVTS-Parameter & SmoothedValue, RAII-Editor-Lebenszyklus, CMake & Catch2."
+    file: "rules/cpp_juce_vst_standards.md"
+    languages: ["C++"]
+    templates: ["cpp-juce-vst"]
+    default: true
+
 skills:
   - id: "code-review"
     name: "Code-Review Skill"
@@ -101,7 +109,7 @@ skills:
 
   - id: "test-runner"
     name: "Test-Runner & Diagnose Skill"
-    description: "Automatisiertes Ausführen und Analysieren von Tests mit den passenden Werkzeugen des Projekts (pytest, cargo test, vitest, unity)."
+    description: "Automatisiertes Ausführen und Analysieren von Tests mit den passenden Werkzeugen des Projekts (pytest, cargo test, vitest, unity, ctest)."
     folder: "skills/test-runner"
     languages: ["all"]
     default: true

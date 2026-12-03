@@ -1,0 +1,53 @@
+#pragma once
+
+#include <juce_audio_basics/juce_audio_basics.h>
+
+#include <algorithm>
+#include <cmath>
+
+/**
+ * Real-time safe MIDI transposer and velocity scaler.
+ * Reuses an internal MidiBuffer to avoid allocations on the audio thread.
+ */
+class MidiTransposer
+{
+public:
+    void prepare()
+    {
+        processedBuffer.ensureSize(2048);
+        processedBuffer.clear();
+    }
+
+    void process(juce::MidiBuffer& midiMessages, int semitoneOffset, float velocityPercent)
+    {
+        processedBuffer.clear();
+        const float velocityScale = std::clamp(velocityPercent * 0.01f, 0.0f, 2.0f);
+
+        for (const auto metadata : midiMessages)
+        {
+            auto msg = metadata.getMessage();
+            if (msg.isNoteOnOrOff())
+            {
+                const int newNote = std::clamp(msg.getNoteNumber() + semitoneOffset, 0, 127);
+                msg.setNoteNumber(newNote);
+
+                if (msg.isNoteOn())
+                {
+                    const int scaledVel = std::clamp(
+                        static_cast<int>(std::lround(static_cast<float>(msg.getVelocity()) * velocityScale)),
+                        1,
+                        127
+                    );
+                    msg.setVelocity(static_cast<float>(scaledVel) / 127.0f);
+                }
+            }
+
+            processedBuffer.addEvent(msg, metadata.samplePosition);
+        }
+
+        midiMessages.swapWith(processedBuffer);
+    }
+
+private:
+    juce::MidiBuffer processedBuffer;
+};

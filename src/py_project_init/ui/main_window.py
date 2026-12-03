@@ -37,7 +37,7 @@ from py_project_init.ui.dialogs import (
     AiAdvisorDialog,
 )
 
-CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet"]
+CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake"]
 _VALID_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
 
 
@@ -1206,6 +1206,13 @@ class MainWindow(QMainWindow):
                 "build": "dotnet build -c Release",
                 "format": "dotnet format",
             }
+        elif "juce" in t_id or "cpp" in t_id or "c++" in lang or "cpp" in lang:
+            return {
+                "configure": "cmake -B build",
+                "build": "cmake --build build --config Release",
+                "test": "ctest --test-dir build -C Release --output-on-failure",
+                "format": "clang-format -i source/*.h source/*.cpp",
+            }
         elif "fastapi" in t_id:
             return {
                 "main": "src.main:run",
@@ -1253,6 +1260,7 @@ class MainWindow(QMainWindow):
 
         recommended = self._get_recommended_scripts()
         descriptions = {
+            "configure": "CMake konfigurieren",
             "main": "App ausführen",
             "test": "Testsuite ausführen",
             "build": "Exe erstellen",
@@ -2177,7 +2185,7 @@ class MainWindow(QMainWindow):
             "<p>Ein modernes Werkzeug zur Initialisierung von Programmierprojekten mit Jinja2-Vorlagen.</p>"
             "<p><b>Funktionen:</b></p>"
             "<ul>"
-            "<li>Unterstützt Python (CLI, FastAPI, GUI), Rust (CLI, GUI) und Node/TypeScript</li>"
+            "<li>Unterstützt Python (CLI, FastAPI, GUI), Rust (CLI, GUI), Node/TypeScript, Go, C# (.NET/Unity) und C++ (JUCE VST)</li>"
             "<li>Optimierte Pipeline: uv init → uv venv → git init mit Git-Hooks (SemVer, Conventional Commits)</li>"
             "<li>Modulare Generierung von Coding-Agent-Regeln und Skills (.agents/ & AGENTS.md)</li>"
             "<li>Interaktive Live-Vorschau: Virtuelle Dateistruktur und Syntax-Inhalte vor der Erstellung prüfen</li>"

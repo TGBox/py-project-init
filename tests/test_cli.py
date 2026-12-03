@@ -19,6 +19,7 @@ class TestCLI(unittest.TestCase):
         self.assertIn("python-cli", output)
         self.assertIn("node-ts", output)
         self.assertIn("rust-cli", output)
+        self.assertIn("cpp-juce-vst", output)
 
     def test_generate_default_empty_project_via_cli(self):
         """Verifies generating a project from CLI without -t uses empty-project by default."""
@@ -102,6 +103,24 @@ class TestCLI(unittest.TestCase):
             output = out.getvalue()
             self.assertIn("pyproject.toml", output)
             self.assertIn("Vorschau:", output)
+
+    def test_preview_cpp_juce_vst_via_cli(self):
+        """Verifies --preview with -t cpp-juce-vst outputs CMake and C++ JUCE files."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = run_cli([
+                    "my-synth",
+                    "-t", "cpp-juce-vst",
+                    "-p", temp_dir,
+                    "--preview"
+                ])
+            self.assertEqual(code, 0)
+            target = Path(temp_dir) / "my-synth"
+            self.assertFalse(target.exists())
+            output = out.getvalue()
+            self.assertIn("CMakeLists.txt", output)
+            self.assertIn("source/PluginProcessor.cpp", output)
 
 
     def test_cli_github_and_gitlab_mutually_exclusive(self):
