@@ -1,8 +1,16 @@
 # Changelog
 
+## SemVer v3.4.0
+
+- 2026-12-05 (9746c1e): feat: add tool installer option by clicking on the framework badges that are red
+
 ## SemVer v3.3.0
 
-- 2026-11-30 (c77027c): feat: add new rust game-dev templates
+- 2026-12-03 (b7e7949): Merge pull request #9 from TGBox/juce-template
+- 2026-12-03 (46cb09c): Merge branch 'master' into juce-template
+- 2026-12-03 (a05dbdc): feat: add new C++ with JUCE template for creating VST Plugins
+- 2026-11-30 (826cd4c): Merge pull request #8 from TGBox/rust-game-dev
+- 2026-11-30 (4c35223): feat: add new rust game-dev templates
 
 ## SemVer v3.2.0
 

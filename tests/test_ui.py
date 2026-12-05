@@ -3,9 +3,15 @@ import unittest
 from unittest.mock import patch
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
-from PySide6.QtWidgets import QApplication
-from py_project_init.ui.main_window import MainWindow
-from py_project_init.ui.dialogs import PreviewDialog, RetrofitDialog, CreateTemplateDialog
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from py_project_init.core.tool_installer import InstallMethod
+from py_project_init.ui.main_window import CHECKED_TOOLS, MainWindow
+from py_project_init.ui.dialogs import (
+    PreviewDialog,
+    RetrofitDialog,
+    CreateTemplateDialog,
+    ToolInstallDialog,
+)
 
 
 class TestMainWindow(unittest.TestCase):
@@ -358,6 +364,85 @@ class TestMainWindow(unittest.TestCase):
         self.assertTrue(dialog.enable_smart_tests_cb.isEnabled())
         self.assertTrue(dialog.advanced_hooks_group.isEnabled())
         dialog.close()
+
+    def test_missing_tool_badges_are_clickable_and_open_install_dialog(self):
+        """Verifies available tools use QLabel and unavailable tools use clickable QPushButton."""
+        def fake_which(name: str):
+            return None if name in {"go", "cmake"} else f"C:\\tools\\{name}.exe"
+
+        with patch("py_project_init.ui.main_window.shutil.which", side_effect=fake_which):
+            self.window._refresh_tool_status()
+
+            for tool in CHECKED_TOOLS:
+                badge = self.window.tool_badges[tool]
+                if tool in {"go", "cmake"}:
+                    self.assertIsInstance(badge, QPushButton)
+                    self.assertIn(tool, badge.text())
+                else:
+                    self.assertIsInstance(badge, QLabel)
+                    self.assertIn(tool, badge.text())
+
+            with patch("py_project_init.ui.main_window.ToolInstallDialog") as mock_dlg_cls:
+                mock_dlg = mock_dlg_cls.return_value
+                mock_dlg.exec.return_value = 0
+
+                self.window.tool_badges["go"].click()
+
+                mock_dlg_cls.assert_called_once_with("go", parent=self.window)
+                mock_dlg.exec.assert_called_once()
+
+    def test_tool_install_dialog_states_and_signals(self):
+        """Verifies ToolInstallDialog method preview, F11 toggle, and completion handling."""
+        fake_methods = [
+            InstallMethod(
+                id="winget",
+                label="winget (Empfohlen) – GoLang.Go",
+                command=["winget", "install", "--id", "GoLang.Go"],
+                required_binary="winget",
+            ),
+            InstallMethod(
+                id="scoop",
+                label="Scoop – go",
+                command=["scoop", "install", "go"],
+                required_binary="scoop",
+            ),
+        ]
+
+        with patch("py_project_init.ui.dialogs.get_available_install_methods", return_value=fake_methods):
+            dlg = ToolInstallDialog("go", parent=self.window)
+            self.assertTrue(dlg.install_btn.isEnabled())
+            self.assertFalse(dlg.no_method_label.isVisible())
+            self.assertIn("GoLang.Go", dlg.command_preview.text())
+
+            # Switching method updates command preview
+            dlg.method_combo.setCurrentIndex(1)
+            self.assertIn("scoop install go", dlg.command_preview.text())
+
+            # Fullscreen toggle (F11)
+            self.assertFalse(dlg.isFullScreen())
+            dlg.toggle_fullscreen()
+            self.assertTrue(dlg.isFullScreen())
+            dlg.toggle_fullscreen()
+            self.assertFalse(dlg.isFullScreen())
+
+            # Simulate successful install & PATH detection
+            emitted: list[str] = []
+            dlg.tool_installed.connect(emitted.append)
+            with patch("py_project_init.ui.dialogs.refresh_process_path"), \
+                 patch("py_project_init.ui.dialogs.shutil.which", return_value="C:\\Program Files\\Go\\bin\\go.exe"):
+                dlg._on_install_finished(True, 0, False)
+
+            self.assertTrue(dlg.installed)
+            self.assertEqual(emitted, ["go"])
+            self.assertIn("Erfolgreich installiert", dlg.status_label.text())
+            dlg.close()
+
+        # Verify empty install methods disables install button and shows guidance
+        with patch("py_project_init.ui.dialogs.get_available_install_methods", return_value=[]):
+            dlg_empty = ToolInstallDialog("cmake", parent=self.window)
+            self.assertFalse(dlg_empty.install_btn.isEnabled())
+            self.assertFalse(dlg_empty.no_method_label.isHidden())
+            dlg_empty.close()
 
 
 if __name__ == "__main__":
