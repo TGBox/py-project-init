@@ -1,17 +1,26 @@
 """Dialogs for project preview, retrofit mode, and template creation."""
 
 import os
+import shutil
 from pathlib import Path
 from typing import Any
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFont, QFontDatabase, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTreeWidget, QTreeWidgetItem, QTextEdit, QSplitter,
     QFileDialog, QGroupBox, QCheckBox, QLineEdit, QComboBox,
-    QMessageBox, QScrollArea, QWidget
+    QMessageBox, QScrollArea, QWidget, QProgressBar
 )
 from py_project_init.core.generator import TemplateManager
+from py_project_init.core.tool_installer import (
+    InstallMethod,
+    format_command,
+    get_available_install_methods,
+    get_tool_info,
+    refresh_process_path,
+    run_tool_install,
+)
 from py_project_init.ui.ai_dialog import AiAdvisorDialog
 
 
@@ -662,3 +671,259 @@ class CreateTemplateDialog(QDialog):
         except Exception as e:
             self.log_view.append(f"\nFehler: {e}")
             QMessageBox.critical(self, "Fehler", f"Erstellung fehlgeschlagen:\n{e}")
+
+
+class ToolInstallWorker(QThread):
+    """Runs a CLI tool installation command in a background thread."""
+
+    log_signal = Signal(str)
+    finished_signal = Signal(bool, int, bool)
+
+    def __init__(self, command: list[str], parent=None):
+        super().__init__(parent)
+        self.command = list(command)
+        self._cancelled = False
+
+    def cancel(self):
+        """Requests cancellation of the running installation."""
+        self._cancelled = True
+        self.requestInterruption()
+
+    def run(self):
+        try:
+            ok, returncode = run_tool_install(
+                self.command,
+                log_callback=self.log_signal.emit,
+                is_cancelled=lambda: self._cancelled or self.isInterruptionRequested(),
+            )
+            self.finished_signal.emit(ok, returncode, False)
+        except InterruptedError:
+            self.log_signal.emit("\n⚠ Installation durch den Benutzer abgebrochen.")
+            self.finished_signal.emit(False, -1, True)
+        except Exception as exc:
+            self.log_signal.emit(f"\n✖ Fehler bei der Installation: {exc}")
+            self.finished_signal.emit(False, -1, False)
+
+
+class ToolInstallDialog(QDialog):
+    """Dialog to install a missing CLI tool or open its official download page."""
+
+    tool_installed = Signal(str)
+
+    def __init__(self, tool_id: str, parent=None):
+        super().__init__(parent)
+        self.tool_id = tool_id
+        self.tool_info = get_tool_info(tool_id)
+        self.methods: list[InstallMethod] = get_available_install_methods(tool_id)
+        self.worker: ToolInstallWorker | None = None
+        self.installed = False
+
+        self.setWindowTitle(f"Werkzeug installieren: {self.tool_info.display_name}")
+        self.resize(680, 480)
+        self.setMinimumSize(560, 400)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
+
+        # F11 Fullscreen support (adheres to GUI rules)
+        self.fullscreen_shortcut = QShortcut(QKeySequence(Qt.Key_F11), self)
+        self.fullscreen_shortcut.activated.connect(self.toggle_fullscreen)
+
+        self._init_ui()
+        self._on_method_changed()
+
+    def toggle_fullscreen(self):
+        """Toggles fullscreen and windowed mode (F11)."""
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_F11:
+            self.toggle_fullscreen()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def _init_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(12)
+
+        # Header card
+        header_card = QWidget()
+        header_card.setStyleSheet(
+            "background: #24283b; border: 1px solid #414868; border-radius: 6px; padding: 10px;"
+        )
+        header_layout = QVBoxLayout(header_card)
+        header_layout.setSpacing(4)
+
+        title_lbl = QLabel(f"🔧 {self.tool_info.display_name} ({self.tool_info.tool_id})")
+        title_lbl.setStyleSheet("font-size: 15px; font-weight: bold; color: #7aa2f7;")
+        desc_lbl = QLabel(self.tool_info.description)
+        desc_lbl.setWordWrap(True)
+        desc_lbl.setStyleSheet("color: #c0caf5;")
+
+        self.status_label = QLabel(
+            f"✖ '{self.tool_info.tool_id}' wurde aktuell nicht im System-PATH gefunden."
+        )
+        self.status_label.setStyleSheet("color: #f7768e; font-weight: 600;")
+        self.status_label.setWordWrap(True)
+
+        header_layout.addWidget(title_lbl)
+        header_layout.addWidget(desc_lbl)
+        header_layout.addWidget(self.status_label)
+        layout.addWidget(header_card)
+
+        # Installation method box
+        method_group = QGroupBox("Installationsmethode")
+        method_layout = QVBoxLayout(method_group)
+        method_layout.setSpacing(8)
+
+        self.method_combo = QComboBox()
+        for method in self.methods:
+            self.method_combo.addItem(method.label, method)
+        self.method_combo.currentIndexChanged.connect(self._on_method_changed)
+        method_layout.addWidget(self.method_combo)
+
+        cmd_lbl = QLabel("Auszuführender Befehl:")
+        cmd_lbl.setObjectName("formLabel")
+        method_layout.addWidget(cmd_lbl)
+
+        self.command_preview = QLineEdit()
+        self.command_preview.setReadOnly(True)
+        method_layout.addWidget(self.command_preview)
+
+        self.no_method_label = QLabel(
+            "Kein unterstützter Paketmanager (z. B. winget, Scoop, Chocolatey, Homebrew, APT) gefunden. "
+            "Bitte nutzen Sie die offizielle Download-Seite."
+        )
+        self.no_method_label.setWordWrap(True)
+        self.no_method_label.setStyleSheet("color: #ff9e64;")
+        self.no_method_label.setVisible(not self.methods)
+        method_layout.addWidget(self.no_method_label)
+
+        layout.addWidget(method_group)
+
+        # Progress bar
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 0)
+        self.progress_bar.setVisible(False)
+        layout.addWidget(self.progress_bar)
+
+        # Log output
+        log_lbl = QLabel("<b>Installationsprotokoll:</b>")
+        layout.addWidget(log_lbl)
+        self.log_view = QTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setPlaceholderText("Klicken Sie auf 'Jetzt installieren', um die Installation zu starten...")
+        layout.addWidget(self.log_view, 1)
+
+        # Footer buttons
+        footer = QHBoxLayout()
+        self.install_btn = QPushButton("⬇ Jetzt installieren")
+        self.install_btn.setObjectName("primaryButton")
+        self.install_btn.setEnabled(bool(self.methods))
+        self.install_btn.clicked.connect(self._start_install)
+        footer.addWidget(self.install_btn)
+
+        self.cancel_btn = QPushButton("✖ Abbrechen")
+        self.cancel_btn.setObjectName("cancelButton")
+        self.cancel_btn.setVisible(False)
+        self.cancel_btn.clicked.connect(self._cancel_install)
+        footer.addWidget(self.cancel_btn)
+
+        self.download_btn = QPushButton("🌐 Download-Seite öffnen")
+        self.download_btn.setObjectName("toolButton")
+        self.download_btn.clicked.connect(self._open_download_page)
+        footer.addWidget(self.download_btn)
+
+        footer.addStretch()
+
+        self.close_btn = QPushButton("Schließen")
+        self.close_btn.clicked.connect(self.accept)
+        footer.addWidget(self.close_btn)
+
+        layout.addLayout(footer)
+
+    def _on_method_changed(self):
+        method = self.method_combo.currentData()
+        if isinstance(method, InstallMethod):
+            self.command_preview.setText(format_command(method.command))
+            self.command_preview.setVisible(True)
+        else:
+            self.command_preview.clear()
+            self.command_preview.setVisible(False)
+
+    def _open_download_page(self):
+        QDesktopServices.openUrl(QUrl(self.tool_info.download_url))
+
+    def _start_install(self):
+        method = self.method_combo.currentData()
+        if not isinstance(method, InstallMethod):
+            return
+
+        self.install_btn.setEnabled(False)
+        self.method_combo.setEnabled(False)
+        self.cancel_btn.setVisible(True)
+        self.cancel_btn.setEnabled(True)
+        self.cancel_btn.setText("✖ Abbrechen")
+        self.progress_bar.setVisible(True)
+        self.status_label.setText(f"⏳ Installiere {self.tool_info.display_name} über {method.label}...")
+        self.status_label.setStyleSheet("color: #7aa2f7; font-weight: 600;")
+
+        self.log_view.clear()
+        self.log_view.append(f"$ {format_command(method.command)}\n")
+
+        self.worker = ToolInstallWorker(method.command, parent=self)
+        self.worker.log_signal.connect(self.log_view.append)
+        self.worker.finished_signal.connect(self._on_install_finished)
+        self.worker.start()
+
+    def _cancel_install(self):
+        if self.worker and self.worker.isRunning():
+            self.cancel_btn.setEnabled(False)
+            self.cancel_btn.setText("Breche ab...")
+            self.log_view.append("⏳ Abbruch angefordert...")
+            self.worker.cancel()
+
+    def _on_install_finished(self, ok: bool, returncode: int, was_cancelled: bool):
+        self.progress_bar.setVisible(False)
+        self.cancel_btn.setVisible(False)
+        self.method_combo.setEnabled(True)
+        self.install_btn.setEnabled(bool(self.methods))
+
+        refresh_process_path()
+        now_available = bool(shutil.which(self.tool_id))
+
+        if was_cancelled:
+            self.status_label.setText("⚠ Installation wurde abgebrochen.")
+            self.status_label.setStyleSheet("color: #e0af68; font-weight: 600;")
+            return
+
+        if ok or now_available:
+            self.installed = True
+            self.tool_installed.emit(self.tool_id)
+            if now_available:
+                self.status_label.setText("✔ Erfolgreich installiert und im PATH erkannt!")
+                self.status_label.setStyleSheet("color: #9ece6a; font-weight: 600;")
+                self.log_view.append(
+                    f"\n✔ '{self.tool_info.display_name}' wurde installiert und im PATH erkannt."
+                )
+            else:
+                self.status_label.setText(
+                    "✔ Installation abgeschlossen – eventuell ist ein Neustart der App nötig, damit der neue PATH greift."
+                )
+                self.status_label.setStyleSheet("color: #e0af68; font-weight: 600;")
+                self.log_view.append(
+                    "\n✔ Installation beendet. Falls das Werkzeug noch nicht erkannt wird, starten Sie die App neu."
+                )
+        else:
+            self.status_label.setText(f"✖ Installation fehlgeschlagen (Exit-Code {returncode}).")
+            self.status_label.setStyleSheet("color: #f7768e; font-weight: 600;")
+            self.log_view.append(f"\n✖ Vorgang mit Exit-Code {returncode} fehlgeschlagen.")
+
+    def closeEvent(self, event):
+        if self.worker and self.worker.isRunning():
+            self.worker.cancel()
+            self.worker.wait(2000)
+        super().closeEvent(event)

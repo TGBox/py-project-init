@@ -43,7 +43,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Bereits existierende Repositories mit Commits werden geschützt und nicht überschrieben. Leere Repositories werden wiederverwendet.
 - **Headless CLI-Modus:**
   - Vollständige Steuerung über die Kommandozeile für Scripting und CI/CD ohne GUI-Zwang.
-- **System-Tool-Prüfung:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`, `cmake`) im System-PATH.
+- **System-Tool-Prüfung & 1-Klick-Installation:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`, `cmake`) im System-PATH. Fehlende (rot markierte) Werkzeuge lassen sich per Klick direkt über Paketmanager (`winget`, `Scoop`, `Chocolatey`, `Homebrew`, `APT`/`DNF`) oder die offizielle Download-Seite installieren – inklusive automatischer `PATH`-Aktualisierung.
 - **Echtzeit-Validierung:** Sofortige Prüfung des Projektnamens auf Konventionen (nur Buchstaben, Ziffern, `-` und `_`, muss mit einem Buchstaben beginnen).
 - **Optimierte Pipeline (`uv init` → `uv venv` → `git init`):**
   - Deklarative `pre_init`-Hooks in `template.yaml` (z. B. automatisches `uv init` und `uv venv`).

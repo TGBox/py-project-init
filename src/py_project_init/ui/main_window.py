@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QTabWidget, QSplitter, QFrame, QRadioButton, QButtonGroup
 )
 from py_project_init.core.generator import TemplateManager
+from py_project_init.core.tool_installer import get_tool_info, refresh_process_path
 from py_project_init.core.github import (
     GitHubClient,
     GitHubError,
@@ -35,6 +36,7 @@ from py_project_init.ui.dialogs import (
     RetrofitDialog,
     CreateTemplateDialog,
     AiAdvisorDialog,
+    ToolInstallDialog,
 )
 
 CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake"]
@@ -100,6 +102,7 @@ class MainWindow(QMainWindow):
         self.generator = self.template_manager
 
         self.tool_statuses: dict[str, bool] = {}
+        self.tool_badges: dict[str, QWidget] = {}
         self.option_checkboxes: dict[str, QCheckBox] = {}
         self.option_selects: dict[str, QComboBox] = {}
         self.hook_checkboxes: dict[str, QCheckBox] = {}
@@ -259,7 +262,7 @@ class MainWindow(QMainWindow):
         self.tools_layout.setSpacing(6)
         refresh_tools_btn = QPushButton("🔄 Neu prüfen")
         refresh_tools_btn.setObjectName("toolButton")
-        refresh_tools_btn.clicked.connect(self._refresh_tool_status)
+        refresh_tools_btn.clicked.connect(lambda: self._refresh_tool_status(refresh_path=True))
         self.tools_layout.addWidget(refresh_tools_btn)
         self.tools_layout.addStretch()
         header_layout.addLayout(self.tools_layout)
@@ -1041,25 +1044,61 @@ class MainWindow(QMainWindow):
 
     # ── CLI Tool Status ─────────────────────────────────────────────────────
 
-    def _refresh_tool_status(self):
+    def _refresh_tool_status(self, refresh_path: bool = False):
+        if refresh_path:
+            refresh_process_path()
+
         for i in reversed(range(1, self.tools_layout.count() - 1)):
             widget = self.tools_layout.takeAt(i).widget()
             if widget:
                 widget.deleteLater()
+        self.tool_badges.clear()
 
         for tool in CHECKED_TOOLS:
             available = bool(shutil.which(tool))
             self.tool_statuses[tool] = available
-            badge = QLabel(f" {'✔' if available else '✖'} {tool} ")
-            bg_color = "#27ae60" if available else "#c0392b"
-            badge.setStyleSheet(f"""
-                background-color: {bg_color};
-                color: #ffffff;
-                font-weight: bold;
-                border-radius: 4px;
-                padding: 4px 8px;
-                font-size: 11px;
-            """)
+            info = get_tool_info(tool)
+
+            if available:
+                badge: QWidget = QLabel(f" ✔ {tool} ")
+                badge.setToolTip(f"{info.display_name} ist installiert und im PATH verfügbar.")
+                badge.setStyleSheet("""
+                    background-color: #27ae60;
+                    color: #ffffff;
+                    font-weight: bold;
+                    border-radius: 4px;
+                    padding: 4px 8px;
+                    font-size: 11px;
+                """)
+            else:
+                btn = QPushButton(f" ✖ {tool} ")
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.setToolTip(
+                    f"{info.display_name} ist nicht installiert.\n"
+                    f"Klicken, um {info.display_name} direkt zu installieren."
+                )
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background-color: #c0392b;
+                        color: #ffffff;
+                        font-weight: bold;
+                        border: 1px solid #962d22;
+                        border-radius: 4px;
+                        padding: 4px 8px;
+                        font-size: 11px;
+                    }
+                    QPushButton:hover {
+                        background-color: #e74c3c;
+                        border: 1px solid #f5b7b1;
+                    }
+                    QPushButton:pressed {
+                        background-color: #a93226;
+                    }
+                """)
+                btn.clicked.connect(lambda _=False, t=tool: self._open_tool_install_dialog(t))
+                badge = btn
+
+            self.tool_badges[tool] = badge
             self.tools_layout.insertWidget(self.tools_layout.count() - 1, badge)
 
         if not self.tool_statuses.get("git", False):
@@ -1069,6 +1108,17 @@ class MainWindow(QMainWindow):
         else:
             self.run_btn.setEnabled(True)
             self.run_btn.setToolTip("")
+
+    def _open_tool_install_dialog(self, tool_id: str):
+        """Opens the installation dialog for a missing CLI tool and refreshes status afterwards."""
+        dialog = ToolInstallDialog(tool_id, parent=self)
+        dialog.tool_installed.connect(lambda _t: self._refresh_tool_status(refresh_path=True))
+        dialog.exec()
+        self._refresh_tool_status(refresh_path=True)
+        if self.tool_statuses.get(tool_id, False):
+            info = get_tool_info(tool_id)
+            self.statusBar().showMessage(f"✔ {info.display_name} ist jetzt verfügbar.", 4000)
+            self.log_view.append(f"✔ Werkzeug erkannt und aktiviert: {info.display_name} ({tool_id})")
 
     # ── Git Hooks Setup ─────────────────────────────────────────────────────
 
