@@ -1,8 +1,11 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 from py_project_init.core.tool_installer import InstallMethod
 from py_project_init.ui.main_window import CHECKED_TOOLS, MainWindow
@@ -443,6 +446,40 @@ class TestMainWindow(unittest.TestCase):
             self.assertFalse(dlg_empty.install_btn.isEnabled())
             self.assertFalse(dlg_empty.no_method_label.isHidden())
             dlg_empty.close()
+
+    def test_github_url_preserved_and_persisted_on_connection_test(self):
+        """Verifies a personal GitHub profile URL is neither stripped nor lost across test and reload."""
+        with tempfile.TemporaryDirectory() as td:
+            isolated_settings = QSettings(str(Path(td) / "settings.ini"), QSettings.IniFormat)
+            orig_settings = self.window.settings
+            self.window.settings = isolated_settings
+            try:
+                self.window.remote_github_rb.setChecked(True)
+                self.window.github_url_input.setText("https://github.com/TGBox")
+                self.window.github_token_input.setText("ghp_dummy_token")
+
+                with patch("py_project_init.ui.main_window.GitHubClient") as mock_client_cls, \
+                     patch("py_project_init.ui.main_window.save_github_token", return_value=True), \
+                     patch("py_project_init.ui.main_window.load_github_token", return_value=""), \
+                     patch("py_project_init.ui.main_window.QMessageBox.information"):
+                    mock_client_cls.return_value.current_user.return_value = {
+                        "login": "TGBox",
+                        "name": "Daniel Rösch",
+                    }
+                    self.window._test_github_connection()
+
+                self.assertEqual(self.window.github_url_input.text(), "https://github.com/TGBox")
+                self.assertEqual(isolated_settings.value("github_url"), "https://github.com/TGBox")
+
+                # Simulate restarting by clearing input and reloading settings
+                self.window.github_url_input.clear()
+                with patch("py_project_init.ui.main_window.load_github_token", return_value=""), \
+                     patch("py_project_init.ui.main_window.load_gitlab_token", return_value=""):
+                    self.window._load_saved_settings()
+
+                self.assertEqual(self.window.github_url_input.text(), "https://github.com/TGBox")
+            finally:
+                self.window.settings = orig_settings
 
 
 if __name__ == "__main__":

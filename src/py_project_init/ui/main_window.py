@@ -1652,10 +1652,7 @@ class MainWindow(QMainWindow):
         self.gitlab_ssh_cb.setChecked(self.settings.value("gitlab_use_ssh", False, type=bool))
         self._load_gitlab_token()
 
-        gh_url = self.settings.value("github_url", "https://github.com")
-        parsed_gh = urllib.parse.urlparse(gh_url if "://" in gh_url else f"https://{gh_url}")
-        if (parsed_gh.hostname or "").lower() in ("github.com", "www.github.com", "api.github.com"):
-            gh_url = "https://github.com"
+        gh_url = (self.settings.value("github_url", "https://github.com") or "").strip() or "https://github.com"
         self.github_url_input.setText(gh_url)
         self.github_owner_input.setText(self.settings.value("github_owner", ""))
         idx_gh = self.github_visibility_combo.findData(self.settings.value("github_visibility", "private"))
@@ -1765,11 +1762,7 @@ class MainWindow(QMainWindow):
             },
             "github": {
                 "enabled": self.remote_github_rb.isChecked(),
-                "url": (
-                    "https://github.com"
-                    if (urllib.parse.urlparse(self.github_url_input.text().strip() if "://" in self.github_url_input.text().strip() else f"https://{self.github_url_input.text().strip()}").hostname or "").lower() in ("github.com", "www.github.com", "api.github.com")
-                    else (self.github_url_input.text().strip() or "https://github.com")
-                ),
+                "url": self.github_url_input.text().strip() or "https://github.com",
                 "token": self.github_token_input.text().strip(),
                 "owner": self.github_owner_input.text().strip(),
                 "visibility": self.github_visibility_combo.currentData(),
@@ -1894,6 +1887,17 @@ class MainWindow(QMainWindow):
                 )
                 return
             self._save_gitlab_settings()
+
+        github_cfg = context["github"]
+        if github_cfg["enabled"]:
+            if not github_cfg["token"]:
+                QMessageBox.warning(
+                    self, "GitHub-Angaben fehlen",
+                    "Für die GitHub-Anbindung wird ein Access Token benötigt\n"
+                    "(Tab „Git-Remote, Git-Hooks & Agenten“)."
+                )
+                return
+            self._save_github_settings()
 
         # Check for PyQt6 license warning
         if not self._check_pyqt6_warning(context):
@@ -2034,17 +2038,13 @@ class MainWindow(QMainWindow):
 
     def _load_github_token(self):
         raw_url = self.github_url_input.text().strip() or "https://github.com"
-        parsed = urllib.parse.urlparse(raw_url if "://" in raw_url else f"https://{raw_url}")
-        url = "https://github.com" if (parsed.hostname or "").lower() in ("github.com", "www.github.com", "api.github.com") else raw_url
         if not self.github_token_input.text().strip():
-            token = load_github_token(url)
+            token = load_github_token(raw_url)
             if token:
                 self.github_token_input.setText(token)
 
     def _save_github_settings(self):
-        raw_url = self.github_url_input.text().strip() or "https://github.com"
-        parsed = urllib.parse.urlparse(raw_url if "://" in raw_url else f"https://{raw_url}")
-        url = "https://github.com" if (parsed.hostname or "").lower() in ("github.com", "www.github.com", "api.github.com") else raw_url
+        url = self.github_url_input.text().strip() or "https://github.com"
 
         self.settings.setValue("github_enabled", self.remote_github_rb.isChecked())
         self.settings.setValue("github_url", url)
@@ -2053,6 +2053,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("github_work_branch", self.github_work_branch_input.text().strip())
         self.settings.setValue("github_create_pr", self.github_pr_cb.isChecked())
         self.settings.setValue("github_use_ssh", self.github_ssh_cb.isChecked())
+        self.settings.sync()
         token = self.github_token_input.text().strip()
         if url and token and self.github_save_token_cb.isChecked():
             if not save_github_token(url, token):
@@ -2061,14 +2062,7 @@ class MainWindow(QMainWindow):
             delete_github_token(url)
 
     def _test_github_connection(self):
-        raw_url = self.github_url_input.text().strip() or "https://github.com"
-        parsed = urllib.parse.urlparse(raw_url if "://" in raw_url else f"https://{raw_url}")
-        if (parsed.hostname or "").lower() in ("github.com", "www.github.com", "api.github.com"):
-            url = "https://github.com"
-            if raw_url != url:
-                self.github_url_input.setText(url)
-        else:
-            url = raw_url
+        url = self.github_url_input.text().strip() or "https://github.com"
 
         token = self.github_token_input.text().strip()
         if not token:

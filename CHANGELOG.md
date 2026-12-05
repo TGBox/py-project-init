@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v3.4.1
+
+- 2026-12-05 (b59ece2): fix: fix url resetting after successfull connection test, fix url not persisting through app close and re-open
+
 ## SemVer v3.4.0
 
-- 2026-12-05 (9746c1e): feat: add tool installer option by clicking on the framework badges that are red
+- 2026-12-05 (ab2aa9c): Merge pull request #10 from TGBox/tool-installer
+- 2026-12-05 (2cb4527): feat: add tool installer option by clicking on the framework badges that are red
 
 ## SemVer v3.3.0
 
