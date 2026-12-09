@@ -1,10 +1,12 @@
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from py_project_init.core.generator import TemplateManager
+from py_project_init.core.subprocess_utils import hidden_subprocess_kwargs
 
 
 class TestTemplateManager(unittest.TestCase):
@@ -1273,6 +1275,60 @@ class TestTemplateManager(unittest.TestCase):
                         encoding="utf-8"
                     )
                     self.assertIn("using Xunit;", unit_test)
+
+    def test_hidden_subprocess_kwargs_windows_and_posix(self):
+        """Verifies hidden_subprocess_kwargs returns console-hiding options on Windows and {} on POSIX."""
+        with patch.object(sys, "platform", "linux"):
+            self.assertEqual(hidden_subprocess_kwargs(), {})
+
+        with patch.object(sys, "platform", "win32"):
+            kwargs = hidden_subprocess_kwargs()
+            if hasattr(subprocess, "CREATE_NO_WINDOW"):
+                self.assertEqual(kwargs.get("creationflags"), subprocess.CREATE_NO_WINDOW)
+            if hasattr(subprocess, "STARTUPINFO") and hasattr(subprocess, "STARTF_USESHOWWINDOW"):
+                si = kwargs.get("startupinfo")
+                self.assertIsNotNone(si)
+                self.assertTrue(si.dwFlags & subprocess.STARTF_USESHOWWINDOW)
+                self.assertEqual(si.wShowWindow, subprocess.SW_HIDE)
+
+    @patch("subprocess.run")
+    def test_generate_runs_subprocesses_without_console_window(self, mock_subp):
+        """Verifies all subprocess.run calls during project generation suppress console windows on Windows."""
+        mock_subp.return_value.returncode = 0
+        mock_subp.return_value.stdout = ""
+        mock_subp.return_value.stderr = ""
+
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "hidden-proc-app"
+            ctx = {
+                "project_name": "hidden-proc-app",
+                "project_slug": "hidden_proc_app",
+                "description": "Test hidden subprocesses",
+                "author": "Tester",
+                "author_email": "tester@example.com",
+                "license": "MIT",
+                "custom_scripts": {},
+                "docker": False,
+                "github_actions": False,
+                "vscode": False,
+                "enable_git_hooks": True,
+                "enable_git_tags": True,
+                "enable_smart_tests": True,
+                "enable_markdown_lint": True,
+                "enable_json_lint": True,
+                "selected_git_hooks": ["pre-commit", "commit-msg", "post-commit"],
+                "enable_agent_configs": False,
+                "default_branch": "main",
+            }
+            self.manager.generate(target, "python-cli", ctx, log_callback=lambda _m: None)
+
+        self.assertGreater(mock_subp.call_count, 0)
+        if sys.platform == "win32":
+            for call in mock_subp.call_args_list:
+                self.assertEqual(call.kwargs.get("creationflags"), subprocess.CREATE_NO_WINDOW)
+                si = call.kwargs.get("startupinfo")
+                self.assertIsNotNone(si)
+                self.assertEqual(si.wShowWindow, subprocess.SW_HIDE)
 
 
 if __name__ == "__main__":

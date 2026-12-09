@@ -2121,7 +2121,12 @@ class MainWindow(QMainWindow):
             )
             return
         try:
-            subprocess.Popen([code_bin, self._last_target_dir], shell=(sys.platform == "win32"))
+            popen_kwargs = (
+                {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+                if sys.platform == "win32"
+                else {}
+            )
+            subprocess.Popen([code_bin, self._last_target_dir], shell=(sys.platform == "win32"), **popen_kwargs)
             self.statusBar().showMessage("In VS Code geöffnet.", 3000)
         except Exception as e:
             QMessageBox.critical(self, "Fehler", f"Konnte VS Code nicht starten:\n{e}")
@@ -2139,7 +2144,12 @@ class MainWindow(QMainWindow):
             )
             return
         try:
-            subprocess.Popen([cursor_bin, self._last_target_dir], shell=(sys.platform == "win32"))
+            popen_kwargs = (
+                {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+                if sys.platform == "win32"
+                else {}
+            )
+            subprocess.Popen([cursor_bin, self._last_target_dir], shell=(sys.platform == "win32"), **popen_kwargs)
             self.statusBar().showMessage("In Cursor geöffnet.", 3000)
         except Exception as e:
             QMessageBox.critical(self, "Fehler", f"Konnte Cursor nicht starten:\n{e}")

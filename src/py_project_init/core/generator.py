@@ -7,6 +7,7 @@ import yaml
 from jinja2 import Environment, FileSystemLoader
 from py_project_init.core.github import GitHubClient, GitHubError
 from py_project_init.core.gitlab import GitLabClient, GitLabError
+from py_project_init.core.subprocess_utils import hidden_subprocess_kwargs
 
 
 def _summarize_output(text: str, max_len: int = 240) -> str:
@@ -24,6 +25,12 @@ class TemplateManager:
     # Replaceable in tests (fake client without network access)
     gitlab_client_factory = GitLabClient
     github_client_factory = GitHubClient
+
+    @staticmethod
+    def _run_hidden(cmd, **kwargs) -> subprocess.CompletedProcess:
+        """Runs a subprocess command with Windows console window suppression."""
+        merged = {**hidden_subprocess_kwargs(), **kwargs}
+        return subprocess.run(cmd, **merged)
 
     def __init__(
         self,
@@ -182,7 +189,7 @@ class TemplateManager:
         for cmd in pre_init_hooks:
             check_cancel()
             log_callback(f"Führe Pre-Init Schritt aus: {' '.join(cmd)}")
-            res = subprocess.run(cmd, cwd=target_dir, capture_output=True, text=True, shell=True)
+            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True, shell=True)
             if res.returncode != 0:
                 output = res.stderr.strip() or res.stdout.strip()
                 log_callback(f"✖ Fehler bei Pre-Init (Exit-Code {res.returncode}): {output}")
@@ -328,7 +335,7 @@ class TemplateManager:
         for cmd in hooks:
             check_cancel()
             log_callback(f"Führe Hook aus: {' '.join(cmd)}")
-            res = subprocess.run(cmd, cwd=target_dir, capture_output=True, text=True, shell=True)
+            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True, shell=True)
             if res.returncode != 0:
                 output = res.stderr.strip() or res.stdout.strip()
                 log_callback(f"✖ Fehler bei Hook (Exit-Code {res.returncode}): {output}")
@@ -371,7 +378,7 @@ class TemplateManager:
     def _git(target_dir: Path, *args: str) -> subprocess.CompletedProcess:
         # GIT_TERMINAL_PROMPT=0: never hang on an invisible terminal prompt (GUI credential helpers still work)
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-        return subprocess.run(["git", *args], cwd=target_dir, capture_output=True, text=True, env=env)
+        return TemplateManager._run_hidden(["git", *args], cwd=target_dir, capture_output=True, text=True, env=env)
 
     def _prepare_gitlab_remote(self, target_dir: Path, context: dict, log_callback, problems: list[str]) -> dict | None:
         """Creates (or reuses an empty) GitLab project, adds 'origin' and bases the local branches on it.
@@ -683,7 +690,7 @@ class TemplateManager:
         if not (target_dir / ".git").exists():
             log_callback("Initialisiere Git Repository...")
             cmd = ["git", "init"] + (["-b", initial_branch] if initial_branch else [])
-            res = subprocess.run(cmd, cwd=target_dir, capture_output=True, text=True)
+            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True)
             if res.returncode != 0:
                 log_callback(f"✖ Git-Fehler: {res.stderr.strip() or res.stdout.strip()}")
                 return False
@@ -733,13 +740,13 @@ class TemplateManager:
 
         if enable_autotag:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.autotag", "true"],
                     cwd=target_dir,
                     check=False,
                     capture_output=True
                 )
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "push.followTags", "true"],
                     cwd=target_dir,
                     check=False,
@@ -751,7 +758,7 @@ class TemplateManager:
 
         if enable_smart_tests:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.smarttests", "true"],
                     cwd=target_dir,
                     check=False,
@@ -762,7 +769,7 @@ class TemplateManager:
                 log_callback(f"Warnung: Smarte Testausführung konnte nicht konfiguriert werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.smarttests", "false"],
                     cwd=target_dir,
                     check=False,
@@ -773,13 +780,13 @@ class TemplateManager:
 
         if enable_renew_tag_on_push:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.renewtagonpush", "true"],
                     cwd=target_dir,
                     check=False,
                     capture_output=True
                 )
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "push.followTags", "true"],
                     cwd=target_dir,
                     check=False,
@@ -790,7 +797,7 @@ class TemplateManager:
                 log_callback(f"Warnung: Tag-Erneuerung konnte nicht konfiguriert werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.renewtagonpush", "false"],
                     cwd=target_dir,
                     check=False,
@@ -801,7 +808,7 @@ class TemplateManager:
 
         if test_cmd and test_cmd.strip():
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.testcmd", test_cmd.strip()],
                     cwd=target_dir,
                     check=False,
@@ -812,7 +819,7 @@ class TemplateManager:
                 log_callback(f"Warnung: hooks.testcmd konnte nicht gesetzt werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "--unset", "hooks.testcmd"],
                     cwd=target_dir,
                     check=False,
@@ -823,7 +830,7 @@ class TemplateManager:
 
         if enable_build_exe:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.buildexe", "true"],
                     cwd=target_dir,
                     check=False,
@@ -831,7 +838,7 @@ class TemplateManager:
                 )
                 log_callback("Git-Konfiguration: Exe-Build vor Push (hooks.buildexe) aktiviert.")
                 if build_cmd and build_cmd.strip():
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "hooks.buildcmd", build_cmd.strip()],
                         cwd=target_dir,
                         check=False,
@@ -839,7 +846,7 @@ class TemplateManager:
                     )
                     log_callback(f"Git-Konfiguration: Build-Befehl (hooks.buildcmd='{build_cmd.strip()}') gesetzt.")
                 else:
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "--unset", "hooks.buildcmd"],
                         cwd=target_dir,
                         check=False,
@@ -849,7 +856,7 @@ class TemplateManager:
                 log_callback(f"Warnung: hooks.buildexe konnte nicht konfiguriert werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.buildexe", "false"],
                     cwd=target_dir,
                     check=False,
@@ -860,7 +867,7 @@ class TemplateManager:
 
         if artifact_pattern and artifact_pattern.strip():
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.artifactpattern", artifact_pattern.strip()],
                     cwd=target_dir,
                     check=False,
@@ -872,7 +879,7 @@ class TemplateManager:
 
         if enable_deploy_artifact:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.deployartifact", "true"],
                     cwd=target_dir,
                     check=False,
@@ -880,7 +887,7 @@ class TemplateManager:
                 )
                 log_callback("Git-Konfiguration: Artefakt-Deploy ins externe Repo (hooks.deployartifact) aktiviert.")
                 if external_repo and external_repo.strip():
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "hooks.externalrepo", external_repo.strip()],
                         cwd=target_dir,
                         check=False,
@@ -888,14 +895,14 @@ class TemplateManager:
                     )
                     log_callback(f"Git-Konfiguration: Externes Repo (hooks.externalrepo='{external_repo.strip()}') gesetzt.")
                 if external_repo_branch and external_repo_branch.strip():
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "hooks.externalrepobranch", external_repo_branch.strip()],
                         cwd=target_dir,
                         check=False,
                         capture_output=True
                     )
                 if external_repo_dir and external_repo_dir.strip():
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "hooks.externalrepodir", external_repo_dir.strip()],
                         cwd=target_dir,
                         check=False,
@@ -905,7 +912,7 @@ class TemplateManager:
                 log_callback(f"Warnung: hooks.deployartifact konnte nicht konfiguriert werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.deployartifact", "false"],
                     cwd=target_dir,
                     check=False,
@@ -916,7 +923,7 @@ class TemplateManager:
 
         if enable_markdown_lint:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.markdownlint", "true"],
                     cwd=target_dir,
                     check=False,
@@ -924,7 +931,7 @@ class TemplateManager:
                 )
                 log_callback("Git-Konfiguration: Markdown-Linter (hooks.markdownlint) aktiviert.")
                 if markdown_lint_cmd and markdown_lint_cmd.strip():
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "hooks.markdownlintcmd", markdown_lint_cmd.strip()],
                         cwd=target_dir,
                         check=False,
@@ -932,7 +939,7 @@ class TemplateManager:
                     )
                     log_callback(f"Git-Konfiguration: Markdown-Linter-Befehl (hooks.markdownlintcmd='{markdown_lint_cmd.strip()}') gesetzt.")
                 else:
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "--unset", "hooks.markdownlintcmd"],
                         cwd=target_dir,
                         check=False,
@@ -942,7 +949,7 @@ class TemplateManager:
                 log_callback(f"Warnung: hooks.markdownlint konnte nicht konfiguriert werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.markdownlint", "false"],
                     cwd=target_dir,
                     check=False,
@@ -954,7 +961,7 @@ class TemplateManager:
 
         if enable_json_lint:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.jsonlint", "true"],
                     cwd=target_dir,
                     check=False,
@@ -962,7 +969,7 @@ class TemplateManager:
                 )
                 log_callback("Git-Konfiguration: JSON-Linter (hooks.jsonlint) aktiviert.")
                 if json_lint_cmd and json_lint_cmd.strip():
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "hooks.jsonlintcmd", json_lint_cmd.strip()],
                         cwd=target_dir,
                         check=False,
@@ -970,7 +977,7 @@ class TemplateManager:
                     )
                     log_callback(f"Git-Konfiguration: JSON-Linter-Befehl (hooks.jsonlintcmd='{json_lint_cmd.strip()}') gesetzt.")
                 else:
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "--unset", "hooks.jsonlintcmd"],
                         cwd=target_dir,
                         check=False,
@@ -980,7 +987,7 @@ class TemplateManager:
                 log_callback(f"Warnung: hooks.jsonlint konnte nicht konfiguriert werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.jsonlint", "false"],
                     cwd=target_dir,
                     check=False,
@@ -992,7 +999,7 @@ class TemplateManager:
 
         if enable_yaml_lint:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.yamllint", "true"],
                     cwd=target_dir,
                     check=False,
@@ -1000,7 +1007,7 @@ class TemplateManager:
                 )
                 log_callback("Git-Konfiguration: YAML-Linter (hooks.yamllint) aktiviert.")
                 if yaml_lint_cmd and yaml_lint_cmd.strip():
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "hooks.yamllintcmd", yaml_lint_cmd.strip()],
                         cwd=target_dir,
                         check=False,
@@ -1008,7 +1015,7 @@ class TemplateManager:
                     )
                     log_callback(f"Git-Konfiguration: YAML-Linter-Befehl (hooks.yamllintcmd='{yaml_lint_cmd.strip()}') gesetzt.")
                 else:
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "--unset", "hooks.yamllintcmd"],
                         cwd=target_dir,
                         check=False,
@@ -1018,7 +1025,7 @@ class TemplateManager:
                 log_callback(f"Warnung: hooks.yamllint konnte nicht konfiguriert werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.yamllint", "false"],
                     cwd=target_dir,
                     check=False,
@@ -1029,7 +1036,7 @@ class TemplateManager:
 
         if enable_lint_gate:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.lintgate", "true"],
                     cwd=target_dir,
                     check=False,
@@ -1037,7 +1044,7 @@ class TemplateManager:
                 )
                 log_callback("Git-Konfiguration: Code-Linter-Gate (hooks.lintgate) aktiviert.")
                 if lint_cmd and lint_cmd.strip():
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "hooks.lintcmd", lint_cmd.strip()],
                         cwd=target_dir,
                         check=False,
@@ -1045,7 +1052,7 @@ class TemplateManager:
                     )
                     log_callback(f"Git-Konfiguration: Code-Linter-Befehl (hooks.lintcmd='{lint_cmd.strip()}') gesetzt.")
                 else:
-                    subprocess.run(
+                    self._run_hidden(
                         ["git", "config", "--unset", "hooks.lintcmd"],
                         cwd=target_dir,
                         check=False,
@@ -1055,7 +1062,7 @@ class TemplateManager:
                 log_callback(f"Warnung: hooks.lintgate konnte nicht konfiguriert werden: {e}")
         else:
             try:
-                subprocess.run(
+                self._run_hidden(
                     ["git", "config", "hooks.lintgate", "false"],
                     cwd=target_dir,
                     check=False,
@@ -1465,7 +1472,7 @@ class TemplateManager:
         for cmd in commands:
             if is_cancelled and is_cancelled():
                 raise InterruptedError("Initialisierung durch Benutzer abgebrochen.")
-            res = subprocess.run(cmd, cwd=target_dir, capture_output=True, text=True)
+            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True)
             if res.returncode != 0:
                 output = res.stderr.strip() or res.stdout.strip()
                 log_callback(f"✖ Git-Fehler: {output}")

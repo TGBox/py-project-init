@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v3.4.2
+
+- 2026-12-09 (5282a1a): fix: fix multiple console windows opening and stealing focus while project is created - all get moved to background threads
+
 ## SemVer v3.4.1
 
-- 2026-12-05 (b59ece2): fix: fix url resetting after successfull connection test, fix url not persisting through app close and re-open
+- 2026-12-05 (cd5ee60): Merge pull request #11 from TGBox/url-persist
+- 2026-12-05 (f329ead): fix: fix url resetting after successfull connection test, fix url not persisting through app close and re-open
 
 ## SemVer v3.4.0
 
