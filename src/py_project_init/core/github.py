@@ -9,6 +9,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from py_project_init.core.subprocess_utils import hidden_subprocess_kwargs
+
 KEYRING_SERVICE = "py-project-init-github"
 DEFAULT_GITHUB_WEB = "https://github.com"
 DEFAULT_GITHUB_API = "https://api.github.com"
@@ -192,6 +194,7 @@ def load_token(base_url: str = DEFAULT_GITHUB_WEB) -> str:
                 capture_output=True,
                 text=True,
                 timeout=3.0,
+                **hidden_subprocess_kwargs(),
             )
             if res.returncode == 0 and res.stdout.strip():
                 return res.stdout.strip()

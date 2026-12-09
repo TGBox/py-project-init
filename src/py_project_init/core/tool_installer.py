@@ -9,6 +9,8 @@ import subprocess
 import sys
 from typing import Callable
 
+from py_project_init.core.subprocess_utils import hidden_subprocess_kwargs
+
 
 @dataclass(frozen=True)
 class InstallMethod:
@@ -359,7 +361,6 @@ def run_tool_install(
     is_cancelled: Callable[[], bool] | None = None,
 ) -> tuple[bool, int]:
     """Executes an installation command, streaming output lines and supporting cancellation."""
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     proc = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -367,7 +368,7 @@ def run_tool_install(
         text=True,
         encoding="utf-8",
         errors="replace",
-        creationflags=creationflags,
+        **hidden_subprocess_kwargs(),
     )
 
     try:
