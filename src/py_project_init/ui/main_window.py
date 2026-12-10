@@ -5,14 +5,15 @@ import sys
 import shutil
 import subprocess
 from pathlib import Path
-from PySide6.QtCore import QThread, Signal, QSettings, QByteArray, QUrl, Qt
+from PySide6.QtCore import QThread, Signal, QSettings, QByteArray, QUrl, Qt, QEvent
 from PySide6.QtGui import QAction, QKeySequence, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QComboBox, QCheckBox, QPushButton, QTextEdit,
     QFileDialog, QLabel, QGroupBox, QMessageBox, QScrollArea,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QTabWidget, QSplitter, QFrame, QRadioButton, QButtonGroup
+    QTabWidget, QSplitter, QFrame, QRadioButton, QButtonGroup,
+    QSizePolicy
 )
 from py_project_init.core.generator import TemplateManager
 from py_project_init.core.tool_installer import get_tool_info, refresh_process_path
@@ -41,6 +42,90 @@ from py_project_init.ui.dialogs import (
 
 CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake"]
 _VALID_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
+
+
+class _ClickableWrapLabel(QLabel):
+    """Word-wrapping label that toggles its linked checkbox when clicked."""
+
+    def __init__(self, text: str, checkbox: QCheckBox, parent: QWidget | None = None):
+        super().__init__(text, parent)
+        self._checkbox = checkbox
+        self.setWordWrap(True)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self._checkbox.isEnabled():
+            self._checkbox.toggle()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+
+class _LinkedCheckBox(QCheckBox):
+    """Indicator-only checkbox that syncs its enabled state to linked labels."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._linked_labels: list[QLabel] = []
+        self.setObjectName("indicatorOnly")
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+
+    def link_label(self, label: QLabel) -> None:
+        self._linked_labels.append(label)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.EnabledChange:
+            enabled = self.isEnabled()
+            for lbl in self._linked_labels:
+                lbl.setEnabled(enabled)
+
+
+def _add_wrapping_checkbox(
+    parent_layout: QVBoxLayout,
+    text: str,
+    *,
+    description: str = "",
+    checked: bool = False,
+    tooltip: str = "",
+    bold_title: bool = False,
+) -> QCheckBox:
+    """Adds a checkbox whose text wraps cleanly across multiple lines inside narrow layouts."""
+    row = QWidget()
+    row.setObjectName("checkboxRow")
+    row_layout = QHBoxLayout(row)
+    row_layout.setContentsMargins(0, 0, 0, 0)
+    row_layout.setSpacing(8)
+
+    cb = _LinkedCheckBox()
+    cb.setAccessibleName(text)
+    cb.setChecked(checked)
+    row_layout.addWidget(cb, 0, Qt.AlignTop)
+
+    text_col = QVBoxLayout()
+    text_col.setContentsMargins(0, 0, 0, 0)
+    text_col.setSpacing(2)
+
+    title_lbl = _ClickableWrapLabel(text, cb)
+    if bold_title:
+        title_lbl.setStyleSheet("font-weight: 600;")
+    cb.link_label(title_lbl)
+    text_col.addWidget(title_lbl)
+
+    if description:
+        desc_lbl = _ClickableWrapLabel(description, cb)
+        desc_lbl.setObjectName("mutedLabel")
+        cb.link_label(desc_lbl)
+        text_col.addWidget(desc_lbl)
+
+    if tooltip:
+        cb.setToolTip(tooltip)
+        title_lbl.setToolTip(tooltip)
+        row.setToolTip(tooltip)
+
+    row_layout.addLayout(text_col, 1)
+    parent_layout.addWidget(row)
+    return cb
 
 
 class GenerateWorker(QThread):
@@ -270,8 +355,8 @@ class MainWindow(QMainWindow):
         root_layout.addWidget(header_bar)
 
         # ── 2. Haupt-Splitter (Links: Konfiguration, Rechts: Inspektor & Aktionen) ──
-        splitter = QSplitter(Qt.Horizontal)
-        splitter.setChildrenCollapsible(False)
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
 
         # =====================================================================
         # LINKE SPALTE: Tabbed Configuration
@@ -332,27 +417,28 @@ class MainWindow(QMainWindow):
         tpl_group = QGroupBox("Projekt-Vorlage & Optionen")
         tpl_layout = QVBoxLayout(tpl_group)
 
-        tpl_header_layout = QHBoxLayout()
         lbl_tpl = QLabel("Vorlage auswählen:")
         lbl_tpl.setObjectName("formLabel")
-        tpl_header_layout.addWidget(lbl_tpl)
-        tpl_header_layout.addStretch()
+
+        tpl_actions_layout = QHBoxLayout()
+        tpl_actions_layout.setSpacing(6)
 
         reload_tpl_btn = QPushButton("🔄 Neu laden")
         reload_tpl_btn.setObjectName("toolButton")
         reload_tpl_btn.clicked.connect(self._reload_templates)
-        tpl_header_layout.addWidget(reload_tpl_btn)
+        tpl_actions_layout.addWidget(reload_tpl_btn)
 
         open_tpl_btn = QPushButton("📁 Vorlagen-Ordner")
         open_tpl_btn.setObjectName("toolButton")
         open_tpl_btn.clicked.connect(self._open_templates_dir)
-        tpl_header_layout.addWidget(open_tpl_btn)
+        tpl_actions_layout.addWidget(open_tpl_btn)
 
         self.ai_advisor_btn = QPushButton("✨ KI-Entscheidungshilfe...")
         self.ai_advisor_btn.setObjectName("toolButton")
         self.ai_advisor_btn.setToolTip("Unterstützung durch KI-Modelle bei Sprach-, Vorlagen- und Projektwahl (Ctrl+Shift+A)")
         self.ai_advisor_btn.clicked.connect(self._open_ai_advisor)
-        tpl_header_layout.addWidget(self.ai_advisor_btn)
+        tpl_actions_layout.addWidget(self.ai_advisor_btn)
+        tpl_actions_layout.addStretch()
 
         self.template_combo = QComboBox()
         self.template_combo.currentIndexChanged.connect(self._on_template_changed)
@@ -364,7 +450,8 @@ class MainWindow(QMainWindow):
         self.options_box = QGroupBox("Vorlagenspezifische Zusatzoptionen")
         self.options_layout = QVBoxLayout(self.options_box)
 
-        tpl_layout.addLayout(tpl_header_layout)
+        tpl_layout.addWidget(lbl_tpl)
+        tpl_layout.addLayout(tpl_actions_layout)
         tpl_layout.addWidget(self.template_combo)
         tpl_layout.addWidget(self.template_desc_label)
         tpl_layout.addWidget(self.options_box)
@@ -451,9 +538,11 @@ class MainWindow(QMainWindow):
         self.gitlab_test_btn.clicked.connect(self._test_gitlab_connection)
         gl_token_row.addWidget(self.gitlab_test_btn)
 
-        self.gitlab_save_token_cb = QCheckBox("Token sicher im Windows-Anmeldeinformationsspeicher merken")
-        self.gitlab_save_token_cb.setChecked(True)
-        gl_form.addWidget(self.gitlab_save_token_cb)
+        self.gitlab_save_token_cb = _add_wrapping_checkbox(
+            gl_form,
+            "Token sicher im Windows-Anmeldeinformationsspeicher merken",
+            checked=True,
+        )
 
         self.gitlab_visibility_combo = QComboBox()
         for label, value in [("Privat", "private"), ("Intern", "internal"), ("Öffentlich", "public")]:
@@ -464,13 +553,17 @@ class MainWindow(QMainWindow):
         self.gitlab_work_branch_input.setToolTip("Auf diesen Branch wird der initiale Commit gepusht (der Default-Branch ist geschützt).")
         _gl_row("Arbeits-Branch:", self.gitlab_work_branch_input)
 
-        self.gitlab_mr_cb = QCheckBox("Merge Request Arbeits-Branch → Default-Branch automatisch anlegen")
-        self.gitlab_mr_cb.setChecked(True)
-        gl_form.addWidget(self.gitlab_mr_cb)
+        self.gitlab_mr_cb = _add_wrapping_checkbox(
+            gl_form,
+            "Merge Request Arbeits-Branch → Default-Branch automatisch anlegen",
+            checked=True,
+        )
 
-        self.gitlab_ssh_cb = QCheckBox("SSH- statt HTTPS-URL für Git-Remote verwenden")
-        self.gitlab_ssh_cb.setChecked(False)
-        gl_form.addWidget(self.gitlab_ssh_cb)
+        self.gitlab_ssh_cb = _add_wrapping_checkbox(
+            gl_form,
+            "SSH- statt HTTPS-URL für Git-Remote verwenden",
+            checked=False,
+        )
 
         self.gitlab_url_input.editingFinished.connect(self._load_gitlab_token)
         remote_layout.addWidget(self.gitlab_container)
@@ -506,9 +599,11 @@ class MainWindow(QMainWindow):
         self.github_test_btn.clicked.connect(self._test_github_connection)
         gh_token_row.addWidget(self.github_test_btn)
 
-        self.github_save_token_cb = QCheckBox("Token sicher im Windows-Anmeldeinformationsspeicher merken")
-        self.github_save_token_cb.setChecked(True)
-        gh_form.addWidget(self.github_save_token_cb)
+        self.github_save_token_cb = _add_wrapping_checkbox(
+            gh_form,
+            "Token sicher im Windows-Anmeldeinformationsspeicher merken",
+            checked=True,
+        )
 
         self.github_visibility_combo = QComboBox()
         for label, value in [("Privat", "private"), ("Öffentlich", "public"), ("Intern", "internal")]:
@@ -519,13 +614,17 @@ class MainWindow(QMainWindow):
         self.github_work_branch_input.setToolTip("Auf diesen Branch wird der initiale Commit gepusht (der Default-Branch bleibt geschützt).")
         _gh_row("Arbeits-Branch:", self.github_work_branch_input)
 
-        self.github_pr_cb = QCheckBox("Pull Request Arbeits-Branch → Default-Branch automatisch anlegen")
-        self.github_pr_cb.setChecked(True)
-        gh_form.addWidget(self.github_pr_cb)
+        self.github_pr_cb = _add_wrapping_checkbox(
+            gh_form,
+            "Pull Request Arbeits-Branch → Default-Branch automatisch anlegen",
+            checked=True,
+        )
 
-        self.github_ssh_cb = QCheckBox("SSH- statt HTTPS-URL für Git-Remote verwenden")
-        self.github_ssh_cb.setChecked(False)
-        gh_form.addWidget(self.github_ssh_cb)
+        self.github_ssh_cb = _add_wrapping_checkbox(
+            gh_form,
+            "SSH- statt HTTPS-URL für Git-Remote verwenden",
+            checked=False,
+        )
 
         self.github_url_input.editingFinished.connect(self._load_github_token)
         remote_layout.addWidget(self.github_container)
@@ -570,38 +669,49 @@ class MainWindow(QMainWindow):
         self.git_hooks_list_layout.setSpacing(8)
         hooks_box_layout.addWidget(self.git_hooks_container)
 
-        self.git_tags_enable_cb = QCheckBox("Git-Tags bei Versionserhöhung automatisch erstellen (vX.Y.Z & push.followTags)")
-        self.git_tags_enable_cb.setChecked(True)
-        self.git_tags_enable_cb.setToolTip("Erstellt bei SemVer-Bumps automatisch einen annotierten Tag und aktiviert 'push.followTags' für automatisches Mitpushen.")
-        hooks_box_layout.addWidget(self.git_tags_enable_cb)
-
-        self.git_smart_tests_cb = QCheckBox("Smarte Testausführung im Pre-Push-Hook (hooks.smarttests)")
-        self.git_smart_tests_cb.setChecked(True)
-        self.git_smart_tests_cb.setToolTip(
-            "Führt im Pre-Push-Hook alle Tests aus, wenn Codedateien geändert wurden. "
-            "Überspringt das Test-Gate, wenn nur Konfigurations- oder Dokumentationsdateien geändert wurden."
+        self.git_tags_enable_cb = _add_wrapping_checkbox(
+            hooks_box_layout,
+            "Git-Tags bei Versionserhöhung automatisch erstellen (vX.Y.Z & push.followTags)",
+            checked=True,
+            tooltip="Erstellt bei SemVer-Bumps automatisch einen annotierten Tag und aktiviert 'push.followTags' für automatisches Mitpushen.",
         )
-        hooks_box_layout.addWidget(self.git_smart_tests_cb)
+
+        self.git_smart_tests_cb = _add_wrapping_checkbox(
+            hooks_box_layout,
+            "Smarte Testausführung im Pre-Push-Hook (hooks.smarttests)",
+            checked=True,
+            tooltip=(
+                "Führt im Pre-Push-Hook alle Tests aus, wenn Codedateien geändert wurden. "
+                "Überspringt das Test-Gate, wenn nur Konfigurations- oder Dokumentationsdateien geändert wurden."
+            ),
+        )
 
         # Erweiterte Push-Pipeline- & Automatisierungs-Optionen
         self.git_advanced_hooks_group = QGroupBox("▼ Erweiterte Push-Pipeline- & Automatisierungs-Optionen")
         adv_hooks_layout = QVBoxLayout(self.git_advanced_hooks_group)
 
-        self.git_renew_tag_cb = QCheckBox("Tag bei Push immer auf HEAD erneuern & mitpushen (hooks.renewtagonpush)")
-        self.git_renew_tag_cb.setToolTip("Prüft vor dem Push, ob neuere Commits seit dem letzten Versions-Tag vorliegen oder HEAD ungetaggt ist. Setzt den Versions-Tag per 'git tag -f' auf HEAD und pusht ihn mit.")
-        adv_hooks_layout.addWidget(self.git_renew_tag_cb)
+        self.git_renew_tag_cb = _add_wrapping_checkbox(
+            adv_hooks_layout,
+            "Tag bei Push immer auf HEAD erneuern & mitpushen (hooks.renewtagonpush)",
+            tooltip="Prüft vor dem Push, ob neuere Commits seit dem letzten Versions-Tag vorliegen oder HEAD ungetaggt ist. Setzt den Versions-Tag per 'git tag -f' auf HEAD und pusht ihn mit.",
+        )
 
-        self.git_custom_test_cb = QCheckBox("Benutzerdefinierten Testbefehl im Pre-Push verwenden (hooks.testcmd)")
-        self.git_custom_test_cb.setToolTip("Überschreibt die Standard-Testsuite-Erkennung mit einem individuellen Befehl.")
+        self.git_custom_test_cb = _add_wrapping_checkbox(
+            adv_hooks_layout,
+            "Benutzerdefinierten Testbefehl im Pre-Push verwenden (hooks.testcmd)",
+            tooltip="Überschreibt die Standard-Testsuite-Erkennung mit einem individuellen Befehl.",
+        )
         self.git_test_cmd_input = QLineEdit()
         self.git_test_cmd_input.setPlaceholderText("z. B. uv run pytest -q oder cargo test")
         self.git_test_cmd_input.setEnabled(False)
         self.git_custom_test_cb.toggled.connect(self.git_test_cmd_input.setEnabled)
-        adv_hooks_layout.addWidget(self.git_custom_test_cb)
         adv_hooks_layout.addWidget(self.git_test_cmd_input)
 
-        self.git_build_exe_cb = QCheckBox("Exe-Build vor jedem Push ausführen (hooks.buildexe)")
-        self.git_build_exe_cb.setToolTip("Baut vor dem Push eine ausführbare Exe-Datei. Schlägt der Build fehl, wird der Push sofort abgebrochen (Fail-Fast).")
+        self.git_build_exe_cb = _add_wrapping_checkbox(
+            adv_hooks_layout,
+            "Exe-Build vor jedem Push ausführen (hooks.buildexe)",
+            tooltip="Baut vor dem Push eine ausführbare Exe-Datei. Schlägt der Build fehl, wird der Push sofort abgebrochen (Fail-Fast).",
+        )
         self.git_build_cmd_input = QLineEdit()
         self.git_build_cmd_input.setPlaceholderText("Build-Befehl (leer lassen für automatische Erkennung, z.B. PyInstaller, Cargo, .NET)")
         self.git_build_cmd_input.setEnabled(False)
@@ -612,12 +722,14 @@ class MainWindow(QMainWindow):
 
         self.git_build_exe_cb.toggled.connect(self.git_build_cmd_input.setEnabled)
         self.git_build_exe_cb.toggled.connect(self.git_artifact_pattern_input.setEnabled)
-        adv_hooks_layout.addWidget(self.git_build_exe_cb)
         adv_hooks_layout.addWidget(self.git_build_cmd_input)
         adv_hooks_layout.addWidget(self.git_artifact_pattern_input)
 
-        self.git_deploy_artifact_cb = QCheckBox("Gebautes Artefakt in externes Repository übertragen (hooks.deployartifact)")
-        self.git_deploy_artifact_cb.setToolTip("Kopiert das erstellte Artefakt in ein externes Repository, committet es mit Versions-Tag und pusht auf den Ziel-Branch.")
+        self.git_deploy_artifact_cb = _add_wrapping_checkbox(
+            adv_hooks_layout,
+            "Gebautes Artefakt in externes Repository übertragen (hooks.deployartifact)",
+            tooltip="Kopiert das erstellte Artefakt in ein externes Repository, committet es mit Versions-Tag und pusht auf den Ziel-Branch.",
+        )
         self.git_external_repo_input = QLineEdit()
         self.git_external_repo_input.setPlaceholderText("Externes Git-Repository (z. B. git@github.com:org/releases.git oder lokaler Pfad)")
         self.git_external_repo_input.setEnabled(False)
@@ -637,52 +749,59 @@ class MainWindow(QMainWindow):
         self.git_deploy_artifact_cb.toggled.connect(self.git_external_repo_input.setEnabled)
         self.git_deploy_artifact_cb.toggled.connect(self.git_external_branch_input.setEnabled)
         self.git_deploy_artifact_cb.toggled.connect(self.git_external_dir_input.setEnabled)
-        adv_hooks_layout.addWidget(self.git_deploy_artifact_cb)
         adv_hooks_layout.addWidget(self.git_external_repo_input)
         adv_hooks_layout.addLayout(ext_repo_row)
 
         # Markdown-Linter (Standard: aktiv)
-        self.git_markdown_lint_cb = QCheckBox("Markdown-Linter vor Push ausführen (hooks.markdownlint)")
-        self.git_markdown_lint_cb.setChecked(True)
-        self.git_markdown_lint_cb.setToolTip("Validiert vor dem Push alle geänderten oder vorhandenen Markdown-Dateien (*.md) auf Syntax, UTF-8 und defekte Links.")
+        self.git_markdown_lint_cb = _add_wrapping_checkbox(
+            adv_hooks_layout,
+            "Markdown-Linter vor Push ausführen (hooks.markdownlint)",
+            checked=True,
+            tooltip="Validiert vor dem Push alle geänderten oder vorhandenen Markdown-Dateien (*.md) auf Syntax, UTF-8 und defekte Links.",
+        )
         self.git_markdown_lint_cmd_input = QLineEdit()
         self.git_markdown_lint_cmd_input.setPlaceholderText("Markdown-Linter-Befehl (leer lassen für Auto-Erkennung / Built-in)")
         self.git_markdown_lint_cmd_input.setEnabled(True)
         self.git_markdown_lint_cb.toggled.connect(self.git_markdown_lint_cmd_input.setEnabled)
-        adv_hooks_layout.addWidget(self.git_markdown_lint_cb)
         adv_hooks_layout.addWidget(self.git_markdown_lint_cmd_input)
 
         # JSON-Linter (Standard: aktiv)
-        self.git_json_lint_cb = QCheckBox("JSON-Linter vor Push ausführen (hooks.jsonlint)")
-        self.git_json_lint_cb.setChecked(True)
-        self.git_json_lint_cb.setToolTip("Validiert vor dem Push alle geänderten oder vorhandenen JSON-Dateien (*.json) auf syntaktische Gültigkeit.")
+        self.git_json_lint_cb = _add_wrapping_checkbox(
+            adv_hooks_layout,
+            "JSON-Linter vor Push ausführen (hooks.jsonlint)",
+            checked=True,
+            tooltip="Validiert vor dem Push alle geänderten oder vorhandenen JSON-Dateien (*.json) auf syntaktische Gültigkeit.",
+        )
         self.git_json_lint_cmd_input = QLineEdit()
         self.git_json_lint_cmd_input.setPlaceholderText("JSON-Linter-Befehl (leer lassen für Python json.tool / jq)")
         self.git_json_lint_cmd_input.setEnabled(True)
         self.git_json_lint_cb.toggled.connect(self.git_json_lint_cmd_input.setEnabled)
-        adv_hooks_layout.addWidget(self.git_json_lint_cb)
         adv_hooks_layout.addWidget(self.git_json_lint_cmd_input)
 
         # YAML-Linter (Standard: inaktiv)
-        self.git_yaml_lint_cb = QCheckBox("YAML-Linter vor Push ausführen (hooks.yamllint)")
-        self.git_yaml_lint_cb.setChecked(False)
-        self.git_yaml_lint_cb.setToolTip("Validiert vor dem Push alle geänderten oder vorhandenen YAML-Dateien (*.yaml, *.yml) auf syntaktische Korrektheit.")
+        self.git_yaml_lint_cb = _add_wrapping_checkbox(
+            adv_hooks_layout,
+            "YAML-Linter vor Push ausführen (hooks.yamllint)",
+            checked=False,
+            tooltip="Validiert vor dem Push alle geänderten oder vorhandenen YAML-Dateien (*.yaml, *.yml) auf syntaktische Korrektheit.",
+        )
         self.git_yaml_lint_cmd_input = QLineEdit()
         self.git_yaml_lint_cmd_input.setPlaceholderText("YAML-Linter-Befehl (leer lassen für PyYAML / yamllint)")
         self.git_yaml_lint_cmd_input.setEnabled(False)
         self.git_yaml_lint_cb.toggled.connect(self.git_yaml_lint_cmd_input.setEnabled)
-        adv_hooks_layout.addWidget(self.git_yaml_lint_cb)
         adv_hooks_layout.addWidget(self.git_yaml_lint_cmd_input)
 
         # Code-Linter Gate (Standard: inaktiv)
-        self.git_lint_gate_cb = QCheckBox("Code-Linter Gate vor Push erzwingen (hooks.lintgate)")
-        self.git_lint_gate_cb.setChecked(False)
-        self.git_lint_gate_cb.setToolTip("Führt vor dem Push einen Code-Linter (z. B. ruff check, eslint, clippy) aus und bricht bei Fehlern ab.")
+        self.git_lint_gate_cb = _add_wrapping_checkbox(
+            adv_hooks_layout,
+            "Code-Linter Gate vor Push erzwingen (hooks.lintgate)",
+            checked=False,
+            tooltip="Führt vor dem Push einen Code-Linter (z. B. ruff check, eslint, clippy) aus und bricht bei Fehlern ab.",
+        )
         self.git_lint_cmd_input = QLineEdit()
         self.git_lint_cmd_input.setPlaceholderText("z. B. uv run ruff check oder npm run lint (leer lassen für Auto-Erkennung)")
         self.git_lint_cmd_input.setEnabled(False)
         self.git_lint_gate_cb.toggled.connect(self.git_lint_cmd_input.setEnabled)
-        adv_hooks_layout.addWidget(self.git_lint_gate_cb)
         adv_hooks_layout.addWidget(self.git_lint_cmd_input)
 
         hooks_box_layout.addWidget(self.git_advanced_hooks_group)
@@ -720,12 +839,14 @@ class MainWindow(QMainWindow):
         lbl_rules.setStyleSheet("font-weight: 600; color: #bb9af7;")
         self.agent_container_layout.addWidget(lbl_rules)
         self.agent_rules_layout = QVBoxLayout()
+        self.agent_rules_layout.setSpacing(8)
         self.agent_container_layout.addLayout(self.agent_rules_layout)
 
         lbl_skills = QLabel("Vorgeschlagene Skills (.agents/skills/):")
         lbl_skills.setStyleSheet("font-weight: 600; color: #bb9af7; margin-top: 6px;")
         self.agent_container_layout.addWidget(lbl_skills)
         self.agent_skills_layout = QVBoxLayout()
+        self.agent_skills_layout.setSpacing(8)
         self.agent_container_layout.addLayout(self.agent_skills_layout)
 
         agent_box_layout.addWidget(self.agent_container)
@@ -837,7 +958,7 @@ class MainWindow(QMainWindow):
 
         self.tabs.addTab(tab3_scroll, "⚙️ Metadaten & Skripte")
 
-        splitter.addWidget(self.tabs)
+        self.splitter.addWidget(self.tabs)
 
         # =====================================================================
         # RECHTE SPALTE: Inspektor, Aktionen & Ausführungsprotokoll
@@ -859,11 +980,14 @@ class MainWindow(QMainWindow):
         summary_layout.addWidget(summary_title)
 
         self.summary_name_label = QLabel("<b>Projekt:</b> <i>Noch kein Name</i>")
+        self.summary_name_label.setWordWrap(True)
         self.summary_template_label = QLabel("<b>Vorlage:</b> –")
+        self.summary_template_label.setWordWrap(True)
         self.summary_path_label = QLabel("<b>Ziel:</b> –")
         self.summary_path_label.setWordWrap(True)
         self.summary_path_label.setObjectName("mutedLabel")
         self.summary_features_label = QLabel("<b>Module:</b> Git-Hooks aktiv • Agent-Configs aktiv")
+        self.summary_features_label.setWordWrap(True)
         self.summary_features_label.setStyleSheet("color: #73daca; font-size: 12px;")
 
         summary_layout.addWidget(self.summary_name_label)
@@ -939,14 +1063,14 @@ class MainWindow(QMainWindow):
         self.log_view.setReadOnly(True)
         right_layout.addWidget(self.log_view, 1)
 
-        splitter.addWidget(right_panel)
+        self.splitter.addWidget(right_panel)
 
         # Splitter-Größenverteilung: 58% links, 42% rechts
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 2)
-        splitter.setSizes([580, 440])
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 2)
+        self.splitter.setSizes([580, 440])
 
-        root_layout.addWidget(splitter, 1)
+        root_layout.addWidget(self.splitter, 1)
 
         # Statusleiste
         self.statusBar().showMessage("Bereit")
@@ -1126,18 +1250,22 @@ class MainWindow(QMainWindow):
         """Discovers and displays available git hooks with tooltips."""
         while self.git_hooks_list_layout.count():
             item = self.git_hooks_list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
         self.hook_checkboxes.clear()
 
         available_hooks = self.template_manager.get_available_hooks()
         for hook in available_hooks:
             hook_id = hook["id"]
-            cb = QCheckBox(f"{hook['name']} ({hook_id})")
-            cb.setToolTip(hook["description"])
-            cb.setChecked(hook.get("default", True))
+            cb = _add_wrapping_checkbox(
+                self.git_hooks_list_layout,
+                f"{hook['name']} ({hook_id})",
+                checked=hook.get("default", True),
+                tooltip=hook["description"],
+            )
             cb.toggled.connect(lambda _: self._update_summary())
-            self.git_hooks_list_layout.addWidget(cb)
             self.hook_checkboxes[hook_id] = cb
         self._update_summary()
 
@@ -1147,12 +1275,16 @@ class MainWindow(QMainWindow):
         """Populates rule and skill checkboxes and sets recommended defaults."""
         while self.agent_rules_layout.count():
             item = self.agent_rules_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
         while self.agent_skills_layout.count():
             item = self.agent_skills_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w:
+                w.setParent(None)
+                w.deleteLater()
 
         self.agent_rule_checkboxes.clear()
         self.agent_skill_checkboxes.clear()
@@ -1169,21 +1301,31 @@ class MainWindow(QMainWindow):
         # Rules checkboxes
         for rule in manifest.get("rules", []):
             r_id = rule.get("id")
-            cb = QCheckBox(f"{rule.get('name')}  –  {rule.get('description')}")
-            cb.setToolTip(rule.get("description"))
-            cb.setChecked(r_id in recommended_rules)
+            desc = rule.get("description", "")
+            cb = _add_wrapping_checkbox(
+                self.agent_rules_layout,
+                rule.get("name", r_id),
+                description=desc,
+                checked=r_id in recommended_rules,
+                tooltip=desc,
+                bold_title=True,
+            )
             cb.toggled.connect(lambda _: self._update_summary())
-            self.agent_rules_layout.addWidget(cb)
             self.agent_rule_checkboxes[r_id] = cb
 
         # Skills checkboxes
         for skill in manifest.get("skills", []):
             s_id = skill.get("id")
-            cb = QCheckBox(f"{skill.get('name')}  –  {skill.get('description')}")
-            cb.setToolTip(skill.get("description"))
-            cb.setChecked(s_id in recommended_skills)
+            desc = skill.get("description", "")
+            cb = _add_wrapping_checkbox(
+                self.agent_skills_layout,
+                skill.get("name", s_id),
+                description=desc,
+                checked=s_id in recommended_skills,
+                tooltip=desc,
+                bold_title=True,
+            )
             cb.toggled.connect(lambda _: self._update_summary())
-            self.agent_skills_layout.addWidget(cb)
             self.agent_skill_checkboxes[s_id] = cb
         self._update_summary()
 
@@ -1511,6 +1653,7 @@ class MainWindow(QMainWindow):
             item = self.options_layout.takeAt(0)
             w = item.widget()
             if w:
+                w.setParent(None)
                 w.deleteLater()
         self.option_checkboxes.clear()
         self.option_selects = {}
@@ -1536,6 +1679,7 @@ class MainWindow(QMainWindow):
         if not options:
             empty_opt_lbl = QLabel("<i>Keine sprach- oder vorlagenspezifischen Zusatzoptionen für diese Vorlage.</i>")
             empty_opt_lbl.setObjectName("mutedLabel")
+            empty_opt_lbl.setWordWrap(True)
             self.options_layout.addWidget(empty_opt_lbl)
 
         for opt in options:
@@ -1586,11 +1730,12 @@ class MainWindow(QMainWindow):
                 self.option_selects[opt_id] = combo
 
             else:  # bool (Checkbox)
-                cb = QCheckBox(opt.get("label", opt_id))
-                cb.setChecked(opt.get("default", False))
-                if opt.get("description"):
-                    cb.setToolTip(opt["description"])
-                self.options_layout.addWidget(cb)
+                cb = _add_wrapping_checkbox(
+                    self.options_layout,
+                    opt.get("label", opt_id),
+                    checked=opt.get("default", False),
+                    tooltip=opt.get("description", ""),
+                )
                 self.option_checkboxes[opt_id] = cb
 
         # Update recommended agent configs for the new template
