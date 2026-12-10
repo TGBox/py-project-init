@@ -7,6 +7,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton, QScrollArea
+from py_project_init.core.launcher import POST_CREATE_TARGETS, LaunchResult
 from py_project_init.core.tool_installer import InstallMethod
 from py_project_init.ui.main_window import CHECKED_TOOLS, MainWindow
 from py_project_init.ui.dialogs import (
@@ -233,10 +234,16 @@ class TestMainWindow(unittest.TestCase):
         self.assertTrue(self.window.preview_btn.isEnabled())
         self.assertFalse(self.window.launcher_widget.isVisible())
 
+        idx_none = self.window.auto_open_combo.findData("none")
+        self.window.auto_open_combo.setCurrentIndex(idx_none)
+
         # Simulate success
         with patch("py_project_init.ui.main_window.QMessageBox.information"):
             self.window._on_generation_finished(True, "C:/fake/path", False)
             self.assertFalse(self.window.launcher_widget.isHidden())
+            self.assertTrue(self.window.antigravity_btn.isEnabled())
+            self.assertTrue(self.window.claude_desktop_btn.isEnabled())
+            self.assertTrue(self.window.claude_web_btn.isEnabled())
             self.assertTrue(self.window.vscode_btn.isEnabled())
             self.assertTrue(self.window.cursor_btn.isEnabled())
             self.assertTrue(self.window.term_btn.isEnabled())
@@ -244,6 +251,79 @@ class TestMainWindow(unittest.TestCase):
             # Simulate cancel
             self.window._on_generation_finished(False, "", True)
             self.assertTrue(self.window.launcher_widget.isHidden())
+
+    def test_auto_open_setting_and_automatic_transfer(self):
+        """Verifies auto-open target persistence, summary display, and post-creation launch."""
+        with tempfile.TemporaryDirectory() as td:
+            isolated_settings = QSettings(str(Path(td) / "settings.ini"), QSettings.IniFormat)
+            orig_settings = self.window.settings
+            self.window.settings = isolated_settings
+            try:
+                combo_ids = [
+                    self.window.auto_open_combo.itemData(i)
+                    for i in range(self.window.auto_open_combo.count())
+                ]
+                self.assertEqual(combo_ids, [t.id for t in POST_CREATE_TARGETS])
+
+                idx_ag = self.window.auto_open_combo.findData("antigravity")
+                self.assertGreaterEqual(idx_ag, 0)
+                self.window.auto_open_combo.setCurrentIndex(idx_ag)
+                self.assertEqual(isolated_settings.value("auto_open_target"), "antigravity")
+                self.assertIn("Antigravity IDE", self.window.summary_features_label.text())
+
+                # Reset selection and reload from isolated settings
+                self.window.auto_open_combo.blockSignals(True)
+                self.window.auto_open_combo.setCurrentIndex(0)
+                self.window.auto_open_combo.blockSignals(False)
+                with patch("py_project_init.ui.main_window.load_github_token", return_value=""), \
+                     patch("py_project_init.ui.main_window.load_gitlab_token", return_value=""):
+                    self.window._load_saved_settings()
+                self.assertEqual(self.window.auto_open_combo.currentData(), "antigravity")
+
+                # Automatic launch after generation succeeds without blocking modal info box
+                self.window._last_project_context = {
+                    "project_name": "auto-proj",
+                    "description": "Auto transfer test",
+                    "template_id": "python-cli",
+                    "language": "Python",
+                }
+                with patch(
+                    "py_project_init.ui.main_window.launch_project",
+                    return_value=LaunchResult(True, "In neuem Antigravity-IDE-Fenster geöffnet."),
+                ) as mock_launch, \
+                     patch("py_project_init.ui.main_window.QMessageBox.information") as mock_info:
+                    self.window._on_generation_finished(True, td, False)
+
+                mock_info.assert_not_called()
+                mock_launch.assert_called_once()
+                self.assertEqual(mock_launch.call_args.args[0], "antigravity")
+                self.assertEqual(mock_launch.call_args.args[1], Path(td))
+                self.assertIn("Antigravity-IDE-Fenster", self.window.log_view.toPlainText())
+
+                # Manual clicks for Claude Desktop and Claude.ai Web
+                with patch(
+                    "py_project_init.ui.main_window.launch_project",
+                    return_value=LaunchResult(True, "OK"),
+                ) as mock_manual:
+                    self.window.claude_desktop_btn.click()
+                    self.assertEqual(mock_manual.call_args.args[0], "claude-desktop")
+
+                    self.window.claude_web_btn.click()
+                    self.assertEqual(mock_manual.call_args.args[0], "claude-web")
+                    self.assertIsNotNone(mock_manual.call_args.kwargs.get("clipboard_callback"))
+
+                # Failed auto-open logs warning without showing blocking modal warning
+                with patch(
+                    "py_project_init.ui.main_window.launch_project",
+                    return_value=LaunchResult(False, "IDE fehlt"),
+                ), \
+                     patch("py_project_init.ui.main_window.QMessageBox.warning") as mock_warn:
+                    self.window._on_generation_finished(True, td, False)
+
+                mock_warn.assert_not_called()
+                self.assertIn("IDE fehlt", self.window.log_view.toPlainText())
+            finally:
+                self.window.settings = orig_settings
 
     def test_pyqt6_license_warning(self):
         """Tests that selecting PyQt6 triggers a license warning dialog with switch option."""

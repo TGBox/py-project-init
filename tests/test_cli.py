@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from py_project_init.cli import run_cli
+from py_project_init.core.launcher import LaunchResult
 
 
 class TestCLI(unittest.TestCase):
@@ -300,6 +301,58 @@ class TestCLI(unittest.TestCase):
                 subprocess.check_output(["git", "config", "--get", "hooks.lintcmd"], cwd=target, text=True).strip(),
                 "uv run ruff check"
             )
+
+    def test_cli_open_antigravity_and_claude(self):
+        """Verifies --open triggers post-creation transfer for Antigravity IDE and Claude targets."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for idx, open_target in enumerate(["antigravity", "claude-desktop", "claude-web"]):
+                proj_name = f"cli_open_app_{idx}"
+                out = io.StringIO()
+                with patch("sys.stdout", out), \
+                     patch(
+                         "py_project_init.cli.launch_project",
+                         return_value=LaunchResult(True, f"Geöffnet: {open_target}"),
+                     ) as mock_launch:
+                    code = run_cli([
+                        proj_name,
+                        "-t", "empty-project",
+                        "-p", temp_dir,
+                        "-d", "Open flag test",
+                        "--no-hooks",
+                        "--no-agents",
+                        "--open", open_target,
+                    ])
+                self.assertEqual(code, 0)
+                expected_dir = (Path(temp_dir) / proj_name).resolve()
+                mock_launch.assert_called_once_with(
+                    open_target,
+                    expected_dir,
+                    project_name=proj_name,
+                    description="Open flag test",
+                    template_id="empty-project",
+                    language="Keine",
+                )
+                self.assertIn(f"Geöffnet: {open_target}", out.getvalue())
+
+            # Failed launch prints warning to stderr but keeps exit code 0
+            out = io.StringIO()
+            err = io.StringIO()
+            with patch("sys.stdout", out), \
+                 patch("sys.stderr", err), \
+                 patch(
+                     "py_project_init.cli.launch_project",
+                     return_value=LaunchResult(False, "Launcher nicht verfügbar"),
+                 ):
+                code = run_cli([
+                    "cli_open_warn_app",
+                    "-t", "empty-project",
+                    "-p", temp_dir,
+                    "--no-hooks",
+                    "--no-agents",
+                    "--open", "antigravity",
+                ])
+            self.assertEqual(code, 0)
+            self.assertIn("Launcher nicht verfügbar", err.getvalue())
 
 
 if __name__ == "__main__":

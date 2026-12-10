@@ -225,6 +225,13 @@ QPushButton#toolButton {
     font-size: 12px;
 }
 
+/* Post-Creation Launcher Bar */
+QWidget#launcherBar QPushButton,
+QWidget#launcherBar QPushButton#successButton {
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
 /* Quick Pill Buttons */
 QPushButton#pillButton {
     background-color: #1f2335;
