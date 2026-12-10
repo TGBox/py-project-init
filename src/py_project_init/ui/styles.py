@@ -270,6 +270,16 @@ QCheckBox::indicator:checked {
     image: none;
 }
 
+QCheckBox#indicatorOnly {
+    spacing: 0px;
+}
+
+QWidget#checkboxRow,
+QWidget#checkboxRow QLabel,
+QWidget#checkboxRow QCheckBox {
+    background-color: transparent;
+}
+
 /* Log View (Terminal style) */
 QTextEdit {
     background-color: #13141f;
@@ -348,6 +358,10 @@ QLabel#formLabel {
 QLabel#mutedLabel {
     color: #787c99;
     font-size: 11px;
+}
+
+QLabel:disabled {
+    color: #565f89;
 }
 
 /* Status Bar */

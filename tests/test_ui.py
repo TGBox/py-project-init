@@ -6,7 +6,7 @@ from unittest.mock import patch
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton, QScrollArea
 from py_project_init.core.tool_installer import InstallMethod
 from py_project_init.ui.main_window import CHECKED_TOOLS, MainWindow
 from py_project_init.ui.dialogs import (
@@ -480,6 +480,50 @@ class TestMainWindow(unittest.TestCase):
                 self.assertEqual(self.window.github_url_input.text(), "https://github.com/TGBox")
             finally:
                 self.window.settings = orig_settings
+
+    def test_left_tabs_fit_without_horizontal_scroll_when_maximized(self):
+        """Verifies left tabs fit without horizontal scrolling when maximized and linked labels sync enabled state."""
+        self.window.show()
+        self.window.resize(1920, 1040)
+        self.app.processEvents()
+
+        for tab_idx in range(self.window.tabs.count()):
+            self.window.tabs.setCurrentIndex(tab_idx)
+            self.app.processEvents()
+            scroll_area = self.window.tabs.widget(tab_idx)
+            self.assertIsInstance(scroll_area, QScrollArea)
+            container = scroll_area.widget()
+            self.assertEqual(
+                scroll_area.horizontalScrollBar().maximum(),
+                0,
+                f"Tab {tab_idx} still requires horizontal scrolling",
+            )
+            self.assertLessEqual(
+                container.minimumSizeHint().width(),
+                scroll_area.viewport().width(),
+                f"Tab {tab_idx} container minimum width exceeds viewport",
+            )
+
+        # Verify wrapping checkboxes remain QCheckBox instances and sync enabled state to linked labels
+        for cb in self.window.agent_rule_checkboxes.values():
+            self.assertIsInstance(cb, QCheckBox)
+        for cb in self.window.agent_skill_checkboxes.values():
+            self.assertIsInstance(cb, QCheckBox)
+        for cb in self.window.hook_checkboxes.values():
+            self.assertIsInstance(cb, QCheckBox)
+
+        self.assertTrue(self.window.git_tags_enable_cb.isEnabled())
+        self.assertTrue(all(lbl.isEnabled() for lbl in self.window.git_tags_enable_cb._linked_labels))
+
+        self.window.git_hooks_enable_cb.setChecked(False)
+        self.app.processEvents()
+        self.assertFalse(self.window.git_tags_enable_cb.isEnabled())
+        self.assertTrue(all(not lbl.isEnabled() for lbl in self.window.git_tags_enable_cb._linked_labels))
+
+        self.window.git_hooks_enable_cb.setChecked(True)
+        self.app.processEvents()
+        self.assertTrue(self.window.git_tags_enable_cb.isEnabled())
+        self.assertTrue(all(lbl.isEnabled() for lbl in self.window.git_tags_enable_cb._linked_labels))
 
 
 if __name__ == "__main__":
