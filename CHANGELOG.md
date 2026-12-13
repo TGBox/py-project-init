@@ -1,8 +1,15 @@
 # Changelog
 
+## SemVer v3.4.3
+
+- 2026-12-10 (0063615): feat: adjust app to allow for transferring the new project to the claude desktop app and to open the project folder in a new antigravity folder
+
 ## SemVer v3.4.2
 
-- 2026-12-09 (5282a1a): fix: fix multiple console windows opening and stealing focus while project is created - all get moved to background threads
+- 2026-12-10 (7910d78): Merge pull request #13 from TGBox/column-width-fix
+- 2026-12-10 (8e19989): fix: fix column width requiring scrolling when not necessary
+- 2026-12-09 (b73ff05): Merge pull request #12 from TGBox/hide-subprocesses
+- 2026-12-09 (b4627c1): fix: fix multiple console windows opening and stealing focus while project is created - all get moved to background threads
 
 ## SemVer v3.4.1
 

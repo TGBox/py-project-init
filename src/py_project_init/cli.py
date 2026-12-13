@@ -5,6 +5,7 @@ from pathlib import Path
 from py_project_init.core.generator import TemplateManager
 from py_project_init.core.github import load_token as load_github_token
 from py_project_init.core.gitlab import load_token as load_gitlab_token
+from py_project_init.core.launcher import CLI_OPEN_CHOICES, launch_project
 
 
 def run_cli(args: list[str] | None = None) -> int:
@@ -168,6 +169,15 @@ def run_cli(args: list[str] | None = None) -> int:
         "--gui",
         action="store_true",
         help="Grafische Benutzeroberfläche (PySide6) starten",
+    )
+    parser.add_argument(
+        "--open",
+        choices=list(CLI_OPEN_CHOICES),
+        default=None,
+        help=(
+            "Projekt nach erfolgreicher Erstellung automatisch öffnen/übertragen "
+            "(explorer, antigravity, claude-desktop, claude-web, vscode, cursor, terminal)"
+        ),
     )
     parser.add_argument(
         "--retrofit-hooks",
@@ -478,4 +488,20 @@ def run_cli(args: list[str] | None = None) -> int:
         )
         return 1
     print(f"\n✔ Projekt erfolgreich erstellt in:\n  {target_dir}\n")
+    if parsed.open:
+        launch_result = launch_project(
+            parsed.open,
+            target_dir,
+            project_name=parsed.name,
+            description=parsed.description,
+            template_id=template_id,
+            language=lang,
+        )
+        if launch_result.ok:
+            print(f"↪ {launch_result.message}")
+        else:
+            print(
+                f"⚠ Automatisches Öffnen fehlgeschlagen: {launch_result.message}",
+                file=sys.stderr,
+            )
     return 0

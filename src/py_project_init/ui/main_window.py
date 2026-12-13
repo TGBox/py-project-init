@@ -1,9 +1,7 @@
 import json
-import urllib.parse
 import re
 import sys
 import shutil
-import subprocess
 from pathlib import Path
 from PySide6.QtCore import QThread, Signal, QSettings, QByteArray, QUrl, Qt, QEvent
 from PySide6.QtGui import QAction, QKeySequence, QDesktopServices
@@ -16,6 +14,12 @@ from PySide6.QtWidgets import (
     QSizePolicy
 )
 from py_project_init.core.generator import TemplateManager
+from py_project_init.core.launcher import (
+    POST_CREATE_TARGETS,
+    POST_CREATE_TARGETS_BY_ID,
+    LaunchResult,
+    launch_project,
+)
 from py_project_init.core.tool_installer import get_tool_info, refresh_process_path
 from py_project_init.core.github import (
     GitHubClient,
@@ -194,6 +198,7 @@ class MainWindow(QMainWindow):
         self.agent_rule_checkboxes: dict[str, QCheckBox] = {}
         self.agent_skill_checkboxes: dict[str, QCheckBox] = {}
         self._last_target_dir: str = ""
+        self._last_project_context: dict[str, str] = {}
         self._current_template_id: str = ""
         self.worker: GenerateWorker | None = None
 
@@ -1020,28 +1025,85 @@ class MainWindow(QMainWindow):
         btn_row.addWidget(self.cancel_btn, 1)
         action_layout.addLayout(btn_row)
 
-        # Launcher Row
+        # Auto-Open / Post-Creation Transfer Selector
+        auto_open_row = QHBoxLayout()
+        auto_open_row.setSpacing(8)
+        lbl_auto_open = QLabel("Nach Erstellung:")
+        lbl_auto_open.setObjectName("formLabel")
+        lbl_auto_open.setStyleSheet("margin-top: 0px;")
+        self.auto_open_combo = QComboBox()
+        self.auto_open_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.auto_open_combo.setMinimumContentsLength(18)
+        self.auto_open_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.auto_open_combo.setToolTip(
+            "Legt fest, ob und wohin das neue Projekt direkt nach erfolgreicher Erstellung "
+            "automatisch übertragen bzw. geöffnet wird."
+        )
+        for idx, target in enumerate(POST_CREATE_TARGETS):
+            self.auto_open_combo.addItem(target.label, target.id)
+            self.auto_open_combo.setItemData(idx, target.tooltip, Qt.ToolTipRole)
+        self.auto_open_combo.currentIndexChanged.connect(self._on_auto_open_changed)
+        auto_open_row.addWidget(lbl_auto_open)
+        auto_open_row.addWidget(self.auto_open_combo, 1)
+        action_layout.addLayout(auto_open_row)
+
+        # Launcher Row (3 compact rows)
         self.launcher_widget = QWidget()
-        launcher_layout = QHBoxLayout(self.launcher_widget)
+        self.launcher_widget.setObjectName("launcherBar")
+        launcher_layout = QVBoxLayout(self.launcher_widget)
         launcher_layout.setContentsMargins(0, 4, 0, 0)
         launcher_layout.setSpacing(6)
 
+        launcher_row1 = QHBoxLayout()
+        launcher_row1.setSpacing(6)
+
         self.open_btn = QPushButton("📂 Explorer")
         self.open_btn.setObjectName("successButton")
+        self.open_btn.setToolTip("Projektordner im Datei-Explorer öffnen")
         self.open_btn.clicked.connect(self._open_in_explorer)
-        launcher_layout.addWidget(self.open_btn)
+        launcher_row1.addWidget(self.open_btn)
+
+        self.antigravity_btn = QPushButton("🚀 Antigravity IDE")
+        self.antigravity_btn.setToolTip("Projekt in einem neuen Fenster der Antigravity IDE öffnen")
+        self.antigravity_btn.clicked.connect(self._open_in_antigravity)
+        launcher_row1.addWidget(self.antigravity_btn)
+
+        launcher_row2 = QHBoxLayout()
+        launcher_row2.setSpacing(6)
+
+        self.claude_desktop_btn = QPushButton("🤖 Claude Desktop")
+        self.claude_desktop_btn.setToolTip("Neue lokale Claude-Desktop-Code-Session im Projektordner starten")
+        self.claude_desktop_btn.clicked.connect(self._open_in_claude_desktop)
+        launcher_row2.addWidget(self.claude_desktop_btn)
+
+        self.claude_web_btn = QPushButton("🌐 Claude.ai Projekt")
+        self.claude_web_btn.setToolTip(
+            "claude.ai/projects im Browser öffnen und Projektkontext in die Zwischenablage kopieren"
+        )
+        self.claude_web_btn.clicked.connect(self._open_in_claude_web)
+        launcher_row2.addWidget(self.claude_web_btn)
+
+        launcher_row3 = QHBoxLayout()
+        launcher_row3.setSpacing(6)
 
         self.vscode_btn = QPushButton("💻 VS Code")
+        self.vscode_btn.setToolTip("Projekt in einem neuen VS-Code-Fenster öffnen")
         self.vscode_btn.clicked.connect(self._open_in_vscode)
-        launcher_layout.addWidget(self.vscode_btn)
+        launcher_row3.addWidget(self.vscode_btn)
 
         self.cursor_btn = QPushButton("⚡ Cursor")
+        self.cursor_btn.setToolTip("Projekt in einem neuen Cursor-Fenster öffnen")
         self.cursor_btn.clicked.connect(self._open_in_cursor)
-        launcher_layout.addWidget(self.cursor_btn)
+        launcher_row3.addWidget(self.cursor_btn)
 
         self.term_btn = QPushButton("🖥 Terminal")
+        self.term_btn.setToolTip("Terminal im neuen Projektordner öffnen")
         self.term_btn.clicked.connect(self._open_in_terminal)
-        launcher_layout.addWidget(self.term_btn)
+        launcher_row3.addWidget(self.term_btn)
+
+        launcher_layout.addLayout(launcher_row1)
+        launcher_layout.addLayout(launcher_row2)
+        launcher_layout.addLayout(launcher_row3)
         self.launcher_widget.setVisible(False)
         action_layout.addWidget(self.launcher_widget)
 
@@ -1144,6 +1206,11 @@ class MainWindow(QMainWindow):
             features.append("🦊 GitLab")
         elif hasattr(self, "remote_github_rb") and self.remote_github_rb.isChecked():
             features.append("🐙 GitHub")
+
+        if hasattr(self, "auto_open_combo"):
+            auto_id = self.auto_open_combo.currentData() or "none"
+            if auto_id != "none" and auto_id in POST_CREATE_TARGETS_BY_ID:
+                features.append(f"↪ {POST_CREATE_TARGETS_BY_ID[auto_id].short_label}")
 
         self.summary_features_label.setText(" • ".join(features))
 
@@ -1813,6 +1880,15 @@ class MainWindow(QMainWindow):
         # Restore scripts
         self._load_scripts_settings()
 
+        # Restore auto-open target
+        saved_auto_open = str(self.settings.value("auto_open_target", "none") or "none")
+        idx_auto = self.auto_open_combo.findData(saved_auto_open)
+        if idx_auto < 0:
+            idx_auto = 0
+        self.auto_open_combo.blockSignals(True)
+        self.auto_open_combo.setCurrentIndex(idx_auto)
+        self.auto_open_combo.blockSignals(False)
+
     def _save_path_setting(self, text: str):
         cleaned = text.strip()
         if cleaned:
@@ -1833,6 +1909,8 @@ class MainWindow(QMainWindow):
         current_tpl = self.template_combo.currentData()
         if current_tpl:
             self.settings.setValue("last_template", current_tpl)
+        if hasattr(self, "auto_open_combo"):
+            self.settings.setValue("auto_open_target", self.auto_open_combo.currentData() or "none")
         super().closeEvent(event)
 
     # ── Pfadauswahl ─────────────────────────────────────────────────────────
@@ -2055,6 +2133,12 @@ class MainWindow(QMainWindow):
         self.cancel_btn.setEnabled(True)
         self.cancel_btn.setText("✖  Abbrechen")
         self.launcher_widget.setVisible(False)
+        self._last_project_context = {
+            "project_name": name,
+            "description": context.get("description", ""),
+            "template_id": template_id,
+            "language": context.get("language", ""),
+        }
         self.log_view.clear()
         self.log_view.append(f"Starte Initialisierung von '{name}'...")
         self.statusBar().showMessage(f"Erstelle Projekt '{name}'...", 0)
@@ -2111,11 +2195,17 @@ class MainWindow(QMainWindow):
             self.log_view.append(f"\n✔ Projekt erfolgreich erstellt: {target_dir_str}")
             self.launcher_widget.setVisible(True)
             self.statusBar().showMessage(f"Projekt erfolgreich erstellt in {target_dir_str}", 6000)
-            QMessageBox.information(
-                self,
-                "Projekt erstellt",
-                f"✔ Projekt erfolgreich initialisiert!\n\n{target_dir_str}",
-            )
+            auto_target = (
+                self.auto_open_combo.currentData() if hasattr(self, "auto_open_combo") else "none"
+            ) or "none"
+            if auto_target != "none":
+                self._execute_launch(auto_target, auto=True)
+            else:
+                QMessageBox.information(
+                    self,
+                    "Projekt erstellt",
+                    f"✔ Projekt erfolgreich initialisiert!\n\n{target_dir_str}",
+                )
         else:
             self.log_view.append("\n✖ Initialisierung fehlgeschlagen. Siehe Log oben.")
             self.statusBar().showMessage("Fehler bei der Initialisierung.", 5000)
@@ -2244,85 +2334,66 @@ class MainWindow(QMainWindow):
 
     # ── Dateimanager & Launcher ─────────────────────────────────────────────
 
-    def _open_in_explorer(self):
+    def _on_auto_open_changed(self):
+        """Persists the selected post-creation transfer target and refreshes the summary."""
+        if hasattr(self, "auto_open_combo"):
+            self.settings.setValue("auto_open_target", self.auto_open_combo.currentData() or "none")
+        self._update_summary()
+
+    def _copy_to_qt_clipboard(self, text: str) -> bool:
+        """Copies text into the Qt application clipboard."""
+        clipboard = QApplication.clipboard()
+        if clipboard is None:
+            return False
+        clipboard.setText(text)
+        return True
+
+    def _execute_launch(self, target_id: str, *, auto: bool = False) -> LaunchResult | None:
+        """Launches or transfers the last generated project to the specified target."""
         if not self._last_target_dir:
-            return
-        path = Path(self._last_target_dir)
-        if not path.is_dir():
-            QMessageBox.warning(self, "Nicht gefunden", f"Verzeichnis nicht mehr vorhanden:\n{path}")
-            return
-        self._open_directory(path)
+            return None
+
+        ctx = self._last_project_context
+        result = launch_project(
+            target_id,
+            Path(self._last_target_dir),
+            project_name=ctx.get("project_name", ""),
+            description=ctx.get("description", ""),
+            template_id=ctx.get("template_id", ""),
+            language=ctx.get("language", ""),
+            clipboard_callback=self._copy_to_qt_clipboard,
+        )
+        if result.ok:
+            if auto:
+                self.log_view.append(f"↪ {result.message}")
+            self.statusBar().showMessage(result.message, 5000)
+        else:
+            self.log_view.append(f"⚠ {result.message}")
+            self.statusBar().showMessage(result.message, 6000)
+            if not auto:
+                QMessageBox.warning(self, "Öffnen fehlgeschlagen", result.message)
+        return result
+
+    def _open_in_explorer(self):
+        self._execute_launch("explorer", auto=False)
+
+    def _open_in_antigravity(self):
+        self._execute_launch("antigravity", auto=False)
+
+    def _open_in_claude_desktop(self):
+        self._execute_launch("claude-desktop", auto=False)
+
+    def _open_in_claude_web(self):
+        self._execute_launch("claude-web", auto=False)
 
     def _open_in_vscode(self):
-        if not self._last_target_dir:
-            return
-        code_bin = shutil.which("code")
-        if not code_bin:
-            QMessageBox.warning(
-                self,
-                "VS Code nicht gefunden",
-                "Der Befehl 'code' wurde nicht in Ihrem System-PATH gefunden.\n"
-                "Stellen Sie sicher, dass VS Code installiert und im PATH registriert ist."
-            )
-            return
-        try:
-            popen_kwargs = (
-                {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
-                if sys.platform == "win32"
-                else {}
-            )
-            subprocess.Popen([code_bin, self._last_target_dir], shell=(sys.platform == "win32"), **popen_kwargs)
-            self.statusBar().showMessage("In VS Code geöffnet.", 3000)
-        except Exception as e:
-            QMessageBox.critical(self, "Fehler", f"Konnte VS Code nicht starten:\n{e}")
+        self._execute_launch("vscode", auto=False)
 
     def _open_in_cursor(self):
-        if not self._last_target_dir:
-            return
-        cursor_bin = shutil.which("cursor")
-        if not cursor_bin:
-            QMessageBox.warning(
-                self,
-                "Cursor nicht gefunden",
-                "Der Befehl 'cursor' wurde nicht in Ihrem System-PATH gefunden.\n"
-                "Stellen Sie sicher, dass Cursor installiert und im PATH registriert ist."
-            )
-            return
-        try:
-            popen_kwargs = (
-                {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
-                if sys.platform == "win32"
-                else {}
-            )
-            subprocess.Popen([cursor_bin, self._last_target_dir], shell=(sys.platform == "win32"), **popen_kwargs)
-            self.statusBar().showMessage("In Cursor geöffnet.", 3000)
-        except Exception as e:
-            QMessageBox.critical(self, "Fehler", f"Konnte Cursor nicht starten:\n{e}")
+        self._execute_launch("cursor", auto=False)
 
     def _open_in_terminal(self):
-        if not self._last_target_dir:
-            return
-        target_dir = self._last_target_dir
-        try:
-            if sys.platform == "win32":
-                if shutil.which("wt"):
-                    subprocess.Popen(["wt", "-d", target_dir])
-                elif shutil.which("powershell"):
-                    subprocess.Popen(
-                        ["powershell", "-NoExit", "-Command", f"Set-Location -LiteralPath '{target_dir}'"]
-                    )
-                else:
-                    subprocess.Popen(["cmd.exe", "/k", f"cd /d {target_dir}"])
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", "-a", "Terminal", target_dir])
-            else:
-                for term in ["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "xterm"]:
-                    if shutil.which(term):
-                        subprocess.Popen([term, "--working-directory", target_dir])
-                        break
-            self.statusBar().showMessage("Terminal geöffnet.", 3000)
-        except Exception as e:
-            QMessageBox.critical(self, "Fehler", f"Konnte Terminal nicht öffnen:\n{e}")
+        self._execute_launch("terminal", auto=False)
 
     def _open_directory(self, path: Path):
         """Opens a folder in the native platform file manager."""
@@ -2389,7 +2460,7 @@ class MainWindow(QMainWindow):
             "<li>Optimierte Pipeline: uv init → uv venv → git init mit Git-Hooks (SemVer, Conventional Commits)</li>"
             "<li>Modulare Generierung von Coding-Agent-Regeln und Skills (.agents/ & AGENTS.md)</li>"
             "<li>Interaktive Live-Vorschau: Virtuelle Dateistruktur und Syntax-Inhalte vor der Erstellung prüfen</li>"
-            "<li>IDE- & Quickstart-Launcher: Direktes Öffnen in VS Code, Cursor oder im Terminal</li>"
+            "<li>IDE- & Quickstart-Launcher: Direktes Öffnen in Antigravity IDE, Claude Desktop, Claude.ai, VS Code, Cursor oder im Terminal</li>"
             "<li>Retrofit-Modus: Git-Hooks & Agent-Regeln nachträglich in bestehende Repos einbinden</li>"
             "<li>Vorlagen-Ersteller: Eigene Vorlagen direkt aus bestehenden Projekten ableiten</li>"
             "<li>Headless CLI-Modus (--list, --preview, --gui)</li>"
