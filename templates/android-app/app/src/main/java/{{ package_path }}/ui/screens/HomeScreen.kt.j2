@@ -1,0 +1,181 @@
+package {{ application_id }}.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import {{ application_id }}.R
+import {{ application_id }}.ui.MainUiState
+import {{ application_id }}.ui.theme.{{ app_class_name }}Theme
+
+/**
+ * Primary home screen presenting interactive counter and repository entries.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    uiState: MainUiState,
+    onIncrementClick: () -> Unit,
+    onAddItemClick: () -> Unit,
+    onRefreshClick: () -> Unit,
+{% if app_type == "navigation_mvvm" %}
+    onNavigateToDetails: () -> Unit = {},
+{% endif %}
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text(text = uiState.title) },
+                actions = {
+                    IconButton(onClick = onRefreshClick) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Aktualisieren",
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        HomeContent(
+            uiState = uiState,
+            onIncrementClick = onIncrementClick,
+            onAddItemClick = onAddItemClick,
+{% if app_type == "navigation_mvvm" %}
+            onNavigateToDetails = onNavigateToDetails,
+{% endif %}
+            contentPadding = innerPadding,
+        )
+    }
+}
+
+@Composable
+fun HomeContent(
+    uiState: MainUiState,
+    onIncrementClick: () -> Unit,
+    onAddItemClick: () -> Unit,
+{% if app_type == "navigation_mvvm" %}
+    onNavigateToDetails: () -> Unit = {},
+{% endif %}
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (uiState.isLoading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = stringResource(id = R.string.counter_label),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${uiState.counter}",
+                    style = MaterialTheme.typography.displaySmall,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onIncrementClick) {
+                        Text(text = stringResource(id = R.string.increment_button))
+                    }
+                    OutlinedButton(onClick = onAddItemClick) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                        )
+                        Text(
+                            text = stringResource(id = R.string.add_item_button),
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+{% if app_type == "navigation_mvvm" %}
+
+        OutlinedButton(
+            onClick = onNavigateToDetails,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = stringResource(id = R.string.open_details_button))
+        }
+{% endif %}
+
+        uiState.statusMessage?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(uiState.items) { item ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = item,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun HomeScreenPreview() {
+    {{ app_class_name }}Theme {
+        HomeScreen(
+            uiState = MainUiState(
+                title = "{{ project_name }}",
+                counter = 3,
+                items = listOf("Eintrag #1", "Eintrag #2"),
+            ),
+            onIncrementClick = {},
+            onAddItemClick = {},
+            onRefreshClick = {},
+        )
+    }
+}

@@ -1,0 +1,41 @@
+package {{ application_id }}
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import {{ application_id }}.ui.MainUiState
+import {{ application_id }}.ui.screens.HomeScreen
+import {{ application_id }}.ui.theme.{{ app_class_name }}Theme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Instrumented Compose UI test verifying HomeScreen rendering and interactions.
+ */
+class MainScreenTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun homeScreen_displaysCounterAndTriggersIncrement() {
+        var incremented = false
+
+        composeTestRule.setContent {
+            {{ app_class_name }}Theme {
+                HomeScreen(
+                    uiState = MainUiState(title = "{{ project_name }}", counter = 2),
+                    onIncrementClick = { incremented = true },
+                    onAddItemClick = {},
+                    onRefreshClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Zähler erhöhen").performClick()
+        assertTrue(incremented)
+    }
+}

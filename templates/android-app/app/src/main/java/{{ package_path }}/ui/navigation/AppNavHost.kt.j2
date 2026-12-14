@@ -1,0 +1,166 @@
+package {{ application_id }}.ui.navigation
+
+{% if di_framework == "hilt" %}
+import androidx.hilt.navigation.compose.hiltViewModel
+{% elif di_framework == "koin" %}
+import org.koin.androidx.compose.koinViewModel
+{% else %}
+import androidx.lifecycle.viewmodel.compose.viewModel
+{% endif %}
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+{% if app_type == "bottom_nav" %}
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.currentBackStackEntryAsState
+import {{ application_id }}.R
+import {{ application_id }}.ui.screens.ExploreScreen
+import {{ application_id }}.ui.screens.HomeContent
+import {{ application_id }}.ui.screens.SettingsScreen
+{% else %}
+import {{ application_id }}.ui.screens.DetailScreen
+import {{ application_id }}.ui.screens.HomeScreen
+{% endif %}
+import {{ application_id }}.ui.MainViewModel
+
+{% if app_type == "bottom_nav" %}
+private enum class BottomTab(
+    val route: String,
+    val labelRes: Int,
+    val icon: ImageVector,
+) {
+    Home("home", R.string.home_title, Icons.Default.Home),
+    Explore("explore", R.string.explore_title, Icons.Default.Explore),
+    Settings("settings", R.string.settings_title, Icons.Default.Settings),
+}
+
+/**
+ * Navigation host with a Material 3 Bottom NavigationBar.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppNavHost(
+{% if di_framework == "hilt" %}
+    viewModel: MainViewModel = hiltViewModel(),
+{% elif di_framework == "koin" %}
+    viewModel: MainViewModel = koinViewModel(),
+{% else %}
+    viewModel: MainViewModel = viewModel(),
+{% endif %}
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text(text = uiState.title) })
+        },
+        bottomBar = {
+            NavigationBar {
+                BottomTab.entries.forEach { tab ->
+                    val label = stringResource(id = tab.labelRes)
+                    NavigationBarItem(
+                        selected = currentRoute == tab.route,
+                        onClick = {
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = { Icon(imageVector = tab.icon, contentDescription = label) },
+                        label = { Text(text = label) },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = BottomTab.Home.route,
+        ) {
+            composable(BottomTab.Home.route) {
+                HomeContent(
+                    uiState = uiState,
+                    onIncrementClick = viewModel::incrementCounter,
+                    onAddItemClick = viewModel::addItem,
+                    contentPadding = innerPadding,
+                )
+            }
+            composable(BottomTab.Explore.route) {
+                ExploreScreen(
+                    itemCount = uiState.items.size,
+                    contentPadding = innerPadding,
+                )
+            }
+            composable(BottomTab.Settings.route) {
+                SettingsScreen(contentPadding = innerPadding)
+            }
+        }
+    }
+}
+{% else %}
+private object AppRoutes {
+    const val HOME = "home"
+    const val DETAILS = "details"
+}
+
+/**
+ * Top-level Compose Navigation graph for Home and Detail screens.
+ */
+@Composable
+fun AppNavHost(
+{% if di_framework == "hilt" %}
+    viewModel: MainViewModel = hiltViewModel(),
+{% elif di_framework == "koin" %}
+    viewModel: MainViewModel = koinViewModel(),
+{% else %}
+    viewModel: MainViewModel = viewModel(),
+{% endif %}
+) {
+    val navController = rememberNavController()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    NavHost(
+        navController = navController,
+        startDestination = AppRoutes.HOME,
+    ) {
+        composable(AppRoutes.HOME) {
+            HomeScreen(
+                uiState = uiState,
+                onIncrementClick = viewModel::incrementCounter,
+                onAddItemClick = viewModel::addItem,
+                onRefreshClick = viewModel::refresh,
+                onNavigateToDetails = { navController.navigate(AppRoutes.DETAILS) },
+            )
+        }
+        composable(AppRoutes.DETAILS) {
+            DetailScreen(
+                counter = uiState.counter,
+                itemCount = uiState.items.size,
+                onBackClick = { navController.popBackStack() },
+            )
+        }
+    }
+}
+{% endif %}

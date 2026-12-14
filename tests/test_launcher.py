@@ -8,9 +8,11 @@ from py_project_init.core.launcher import (
     LaunchResult,
     build_claude_desktop_uri,
     build_claude_project_brief,
+    find_android_studio_executable,
     find_antigravity_ide_executable,
     launch_project,
     open_claude_web_project,
+    open_in_android_studio,
     open_in_antigravity,
     open_in_claude_desktop,
     open_in_cursor,
@@ -190,6 +192,46 @@ class TestLauncher(unittest.TestCase):
                 ag_res = launch_project("antigravity", project_dir)
             self.assertTrue(ag_res.ok)
             mock_ag.assert_called_once_with(project_dir)
+
+            with patch("py_project_init.core.launcher.open_in_android_studio", return_value=LaunchResult(True, "ok")) as mock_as:
+                as_res = launch_project("android-studio", project_dir)
+            self.assertTrue(as_res.ok)
+            mock_as.assert_called_once_with(project_dir)
+
+    def test_find_and_open_android_studio(self):
+        with tempfile.TemporaryDirectory() as td:
+            studio_dir = Path(td) / "Android" / "Android Studio" / "bin"
+            studio_dir.mkdir(parents=True)
+            studio_exe = studio_dir / "studio64.exe"
+            studio_exe.write_text("", encoding="utf-8")
+
+            with patch("py_project_init.core.launcher.sys.platform", "win32"), \
+                 patch("py_project_init.core.launcher.shutil.which", return_value=str(studio_exe)):
+                self.assertEqual(find_android_studio_executable(), str(studio_exe))
+
+            with patch("py_project_init.core.launcher.sys.platform", "win32"), \
+                 patch("py_project_init.core.launcher.shutil.which", return_value=None), \
+                 patch.dict("os.environ", {"ProgramFiles": td, "ProgramFiles(x86)": td, "LOCALAPPDATA": td}, clear=False):
+                self.assertEqual(find_android_studio_executable(), str(studio_exe))
+
+            studio_exe.unlink()
+            with patch("py_project_init.core.launcher.sys.platform", "win32"), \
+                 patch("py_project_init.core.launcher.shutil.which", return_value=None), \
+                 patch.dict("os.environ", {"ProgramFiles": td, "ProgramFiles(x86)": td, "LOCALAPPDATA": td}, clear=False):
+                self.assertIsNone(find_android_studio_executable())
+
+            project_dir = Path(td) / "android_app"
+            project_dir.mkdir()
+            with patch("py_project_init.core.launcher.find_android_studio_executable", return_value="C:/Android/studio64.exe"), \
+                 patch("py_project_init.core.launcher._popen_gui_or_cli") as mock_popen:
+                res_ok = open_in_android_studio(project_dir)
+            self.assertTrue(res_ok.ok)
+            mock_popen.assert_called_once_with("C:/Android/studio64.exe", [str(project_dir.resolve())])
+
+            with patch("py_project_init.core.launcher.find_android_studio_executable", return_value=None):
+                res_missing = open_in_android_studio(project_dir)
+            self.assertFalse(res_missing.ok)
+            self.assertIn("Android Studio", res_missing.message)
 
 
 if __name__ == "__main__":

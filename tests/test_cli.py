@@ -22,6 +22,7 @@ class TestCLI(unittest.TestCase):
         self.assertIn("rust-cli", output)
         self.assertIn("cpp-juce-vst", output)
         self.assertIn("rust-game", output)
+        self.assertIn("android-app", output)
 
     def test_generate_default_empty_project_via_cli(self):
         """Verifies generating a project from CLI without -t uses empty-project by default."""
@@ -123,6 +124,43 @@ class TestCLI(unittest.TestCase):
             output = out.getvalue()
             self.assertIn("CMakeLists.txt", output)
             self.assertIn("source/PluginProcessor.cpp", output)
+
+    def test_preview_android_app_via_cli(self):
+        """Verifies --preview with -t android-app outputs Gradle KTS and Kotlin files."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = run_cli([
+                    "my-android-app",
+                    "-t", "android-app",
+                    "-p", temp_dir,
+                    "--preview",
+                ])
+            self.assertEqual(code, 0)
+            target = Path(temp_dir) / "my-android-app"
+            self.assertFalse(target.exists())
+            output = out.getvalue()
+            self.assertIn("app/build.gradle.kts", output)
+            self.assertIn("gradle/libs.versions.toml", output)
+            self.assertIn("app/src/main/java/com/example/myandroidapp/MainActivity.kt", output)
+
+    def test_cli_open_android_studio_dispatch(self):
+        """Verifies --open android-studio is accepted and dispatches to launch_project."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            out = io.StringIO()
+            with patch("sys.stdout", out), patch(
+                "py_project_init.cli.launch_project",
+                return_value=LaunchResult(True, "In Android Studio geöffnet."),
+            ) as mock_launch:
+                code = run_cli([
+                    "studio_app",
+                    "-t", "android-app",
+                    "-p", temp_dir,
+                    "--open", "android-studio",
+                ])
+            self.assertEqual(code, 0)
+            mock_launch.assert_called_once()
+            self.assertEqual(mock_launch.call_args.args[0], "android-studio")
 
 
     def test_cli_github_and_gitlab_mutually_exclusive(self):

@@ -1,0 +1,159 @@
+package {{ application_id }}.di
+
+{% if enable_room %}
+import android.content.Context
+import androidx.room.Room
+import {{ application_id }}.data.local.AppDatabase
+import {{ application_id }}.data.local.SampleDao
+{% endif %}
+{% if enable_networking %}
+import {{ application_id }}.data.remote.ApiService
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+{% endif %}
+import {{ application_id }}.data.repository.DefaultSampleRepository
+import {{ application_id }}.data.repository.SampleRepository
+{% if di_framework == "hilt" %}
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+{% if enable_room %}
+import dagger.hilt.android.qualifiers.ApplicationContext
+{% endif %}
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+/**
+ * Hilt dependency injection module providing app-wide singletons.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+{% if enable_room %}
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
+        Room.databaseBuilder(context, AppDatabase::class.java, "{{ project_slug }}.db")
+            .fallbackToDestructiveMigration()
+            .build()
+
+    @Provides
+    fun provideSampleDao(database: AppDatabase): SampleDao = database.sampleDao()
+{% endif %}
+{% if enable_networking %}
+
+    @Provides
+    @Singleton
+    fun provideJson(): Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    @Provides
+    @Singleton
+    fun provideOkHttpClient(): OkHttpClient =
+        OkHttpClient.Builder()
+            .addInterceptor(
+                HttpLoggingInterceptor().apply {
+                    level = HttpLoggingInterceptor.Level.BASIC
+                }
+            )
+            .build()
+
+    @Provides
+    @Singleton
+    fun provideRetrofit(client: OkHttpClient, json: Json): Retrofit =
+        Retrofit.Builder()
+            .baseUrl("https://example.com/api/")
+            .client(client)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+
+    @Provides
+    @Singleton
+    fun provideApiService(retrofit: Retrofit): ApiService =
+        retrofit.create(ApiService::class.java)
+{% endif %}
+
+    @Provides
+    @Singleton
+    fun provideSampleRepository(
+{% if enable_room %}
+        sampleDao: SampleDao,
+{% endif %}
+{% if enable_networking %}
+        apiService: ApiService,
+{% endif %}
+    ): SampleRepository = DefaultSampleRepository(
+{% if enable_room %}
+        sampleDao = sampleDao,
+{% endif %}
+{% if enable_networking %}
+        apiService = apiService,
+{% endif %}
+    )
+}
+{% elif di_framework == "koin" %}
+import {{ application_id }}.ui.MainViewModel
+{% if enable_room %}
+import org.koin.android.ext.koin.androidContext
+{% endif %}
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+
+/**
+ * Koin dependency injection module for repositories and ViewModels.
+ */
+val appModule = module {
+{% if enable_room %}
+    single {
+        Room.databaseBuilder(androidContext(), AppDatabase::class.java, "{{ project_slug }}.db")
+            .fallbackToDestructiveMigration()
+            .build()
+    }
+    single { get<AppDatabase>().sampleDao() }
+{% endif %}
+{% if enable_networking %}
+    single {
+        Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+    }
+    single {
+        OkHttpClient.Builder()
+            .addInterceptor(
+                HttpLoggingInterceptor().apply {
+                    level = HttpLoggingInterceptor.Level.BASIC
+                }
+            )
+            .build()
+    }
+    single {
+        val json: Json = get()
+        Retrofit.Builder()
+            .baseUrl("https://example.com/api/")
+            .client(get())
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+    }
+    single<ApiService> { get<Retrofit>().create(ApiService::class.java) }
+{% endif %}
+    single<SampleRepository> {
+        DefaultSampleRepository(
+{% if enable_room %}
+            sampleDao = get(),
+{% endif %}
+{% if enable_networking %}
+            apiService = get(),
+{% endif %}
+        )
+    }
+    viewModel { MainViewModel(repository = get()) }
+}
+{% endif %}

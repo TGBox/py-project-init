@@ -1,0 +1,71 @@
+package {{ application_id }}
+
+import {{ application_id }}.data.repository.SampleRepository
+import {{ application_id }}.ui.MainViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+
+/**
+ * JUnit rule replacing Dispatchers.Main with a test dispatcher for ViewModel tests.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainDispatcherRule(
+    val testDispatcher: TestDispatcher = StandardTestDispatcher(),
+) : TestWatcher() {
+    override fun starting(description: Description) {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    override fun finished(description: Description) {
+        Dispatchers.resetMain()
+    }
+}
+
+private class FakeSampleRepository : SampleRepository {
+    private val items = mutableListOf("Initialer Eintrag")
+
+    override suspend fun getItems(): List<String> = items.toList()
+
+    override suspend fun addItem(title: String) {
+        items.add(title)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun incrementCounter_updatesUiState() = runTest {
+        val viewModel = MainViewModel(FakeSampleRepository())
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.uiState.value.counter)
+        viewModel.incrementCounter()
+        assertEquals(1, viewModel.uiState.value.counter)
+    }
+
+    @Test
+    fun addItem_appendsEntryToState() = runTest {
+        val viewModel = MainViewModel(FakeSampleRepository())
+        advanceUntilIdle()
+
+        viewModel.addItem("Test-Eintrag")
+        advanceUntilIdle()
+
+        assertEquals(listOf("Initialer Eintrag", "Test-Eintrag"), viewModel.uiState.value.items)
+    }
+}

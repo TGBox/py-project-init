@@ -1,0 +1,12 @@
+package {{ application_id }}.ui
+
+/**
+ * Immutable UI state exposed by [MainViewModel].
+ */
+data class MainUiState(
+    val title: String = "{{ project_name }}",
+    val counter: Int = 0,
+    val items: List<String> = emptyList(),
+    val isLoading: Boolean = false,
+    val statusMessage: String? = null,
+)

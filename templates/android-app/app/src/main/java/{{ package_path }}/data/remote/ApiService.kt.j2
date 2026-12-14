@@ -1,0 +1,11 @@
+package {{ application_id }}.data.remote
+
+import retrofit2.http.GET
+
+/**
+ * Retrofit HTTP service definition.
+ */
+interface ApiService {
+    @GET("samples")
+    suspend fun fetchSamples(): List<SampleDto>
+}

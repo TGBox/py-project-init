@@ -64,6 +64,22 @@ class TestToolInstaller(unittest.TestCase):
         self.assertEqual([m.id for m in methods_cmake], ["choco"])
         self.assertIn("ADD_CMAKE_TO_PATH=System", methods_cmake[0].command)
 
+        methods_java = get_available_install_methods(
+            "java",
+            platform="win32",
+            which_fn=lambda name: "C:\\bin\\winget.exe" if name == "winget" else None,
+        )
+        self.assertEqual([m.id for m in methods_java], ["winget"])
+        self.assertIn("EclipseAdoptium.Temurin.17.JDK", methods_java[0].command)
+
+        methods_adb = get_available_install_methods(
+            "adb",
+            platform="win32",
+            which_fn=lambda name: "C:\\bin\\scoop.exe" if name == "scoop" else None,
+        )
+        self.assertEqual([m.id for m in methods_adb], ["scoop"])
+        self.assertEqual(methods_adb[0].command, ["scoop", "install", "adb"])
+
     def test_available_methods_macos_and_linux_and_empty(self):
         """Verifies Homebrew on macOS, APT on Linux, and empty list when no manager exists."""
         mac_methods = get_available_install_methods(

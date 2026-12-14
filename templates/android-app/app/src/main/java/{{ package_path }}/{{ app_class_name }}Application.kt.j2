@@ -1,0 +1,36 @@
+package {{ application_id }}
+
+import android.app.Application
+{% if di_framework == "hilt" %}
+import dagger.hilt.android.HiltAndroidApp
+
+/**
+ * Application entry point for Hilt dependency injection.
+ */
+@HiltAndroidApp
+class {{ app_class_name }}Application : Application()
+{% elif di_framework == "koin" %}
+import {{ application_id }}.di.appModule
+import org.koin.android.ext.koin.androidContext
+import org.koin.android.ext.koin.androidLogger
+import org.koin.core.context.startKoin
+
+/**
+ * Application entry point initializing Koin dependency injection.
+ */
+class {{ app_class_name }}Application : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        startKoin {
+            androidLogger()
+            androidContext(this@{{ app_class_name }}Application)
+            modules(appModule)
+        }
+    }
+}
+{% else %}
+/**
+ * Application entry point.
+ */
+class {{ app_class_name }}Application : Application()
+{% endif %}

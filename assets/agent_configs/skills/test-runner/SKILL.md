@@ -14,6 +14,7 @@ description: Führt die Test-Suite des Projekts aus und unterstützt bei der Ana
    - .NET C#: `dotnet test`
    - Unity: Unity Editor (`Window -> General -> Test Runner`) oder Headless CLI: `Unity -batchmode -runTests -projectPath . -testPlatform PlayMode -testResults tests/results.xml`
    - C++ / CMake (JUCE): `ctest --test-dir build -C Release --output-on-failure`
+   - Android / Kotlin (Gradle): `./gradlew testDebugUnitTest` (oder `gradle testDebugUnitTest`)
 2. **Tests ausführen**:
    - Führe die Tests im Root-Verzeichnis aus.
 3. **Fehleranalyse**:

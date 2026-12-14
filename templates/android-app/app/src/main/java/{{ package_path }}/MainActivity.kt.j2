@@ -1,0 +1,56 @@
+package {{ application_id }}
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+{% if app_type == "single_screen" %}
+{% if di_framework == "koin" %}
+import org.koin.androidx.compose.koinViewModel
+{% else %}
+import androidx.lifecycle.viewmodel.compose.viewModel
+{% endif %}
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import {{ application_id }}.ui.MainViewModel
+import {{ application_id }}.ui.screens.HomeScreen
+{% else %}
+import {{ application_id }}.ui.navigation.AppNavHost
+{% endif %}
+import {{ application_id }}.ui.theme.{{ app_class_name }}Theme
+{% if di_framework == "hilt" %}
+import dagger.hilt.android.AndroidEntryPoint
+{% endif %}
+
+/**
+ * Main activity hosting the Jetpack Compose UI.
+ */
+{% if di_framework == "hilt" %}
+@AndroidEntryPoint
+{% endif %}
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            {{ app_class_name }}Theme {
+{% if app_type == "single_screen" %}
+{% if di_framework == "koin" %}
+                val viewModel: MainViewModel = koinViewModel()
+{% else %}
+                val viewModel: MainViewModel = viewModel()
+{% endif %}
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                HomeScreen(
+                    uiState = uiState,
+                    onIncrementClick = viewModel::incrementCounter,
+                    onAddItemClick = viewModel::addItem,
+                    onRefreshClick = viewModel::refresh,
+                )
+{% else %}
+                AppNavHost()
+{% endif %}
+            }
+        }
+    }
+}

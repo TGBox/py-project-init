@@ -82,6 +82,12 @@ POST_CREATE_TARGETS: tuple[LaunchTarget, ...] = (
         tooltip="Öffnet den neuen Projektordner in einem neuen Cursor-Fenster.",
     ),
     LaunchTarget(
+        id="android-studio",
+        label="📱 Android Studio",
+        short_label="Android Studio",
+        tooltip="Öffnet den neuen Projektordner in Android Studio.",
+    ),
+    LaunchTarget(
         id="terminal",
         label="🖥 Terminal",
         short_label="Terminal",
@@ -100,6 +106,7 @@ CLI_OPEN_CHOICES: tuple[str, ...] = (
     "claude-web",
     "vscode",
     "cursor",
+    "android-studio",
     "terminal",
 )
 
@@ -172,6 +179,50 @@ def find_antigravity_ide_executable() -> str | None:
             Path.home() / "Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide",
         ]
         for candidate in mac_candidates:
+            if candidate.is_file():
+                return str(candidate)
+
+    return None
+
+
+def find_android_studio_executable() -> str | None:
+    """Finds the Android Studio executable or CLI launcher across platforms."""
+    if sys.platform == "win32":
+        candidates = ["studio64.exe", "studio.exe", "studio.cmd", "studio.bat", "android-studio"]
+    else:
+        candidates = ["studio", "android-studio", "studio.sh"]
+
+    for name in candidates:
+        found = shutil.which(name)
+        if found:
+            return _resolve_windows_wrapper_exe(found, "studio64.exe")
+
+    if sys.platform == "win32":
+        win_candidates = [
+            Path(os.environ.get("ProgramFiles", "")) / "Android" / "Android Studio" / "bin" / "studio64.exe",
+            Path(os.environ.get("ProgramFiles(x86)", "")) / "Android" / "Android Studio" / "bin" / "studio64.exe",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Android Studio" / "bin" / "studio64.exe",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "JetBrains" / "Toolbox" / "scripts" / "studio.cmd",
+        ]
+        for candidate in win_candidates:
+            if str(candidate) and candidate.is_file():
+                return _resolve_windows_wrapper_exe(str(candidate), "studio64.exe")
+    elif sys.platform == "darwin":
+        mac_candidates = [
+            Path("/Applications/Android Studio.app/Contents/MacOS/studio"),
+            Path.home() / "Applications/Android Studio.app/Contents/MacOS/studio",
+        ]
+        for candidate in mac_candidates:
+            if candidate.is_file():
+                return str(candidate)
+    else:
+        linux_candidates = [
+            Path("/opt/android-studio/bin/studio.sh"),
+            Path("/opt/android-studio/bin/studio"),
+            Path("/usr/local/android-studio/bin/studio.sh"),
+            Path.home() / ".local" / "share" / "JetBrains" / "Toolbox" / "scripts" / "studio",
+        ]
+        for candidate in linux_candidates:
             if candidate.is_file():
                 return str(candidate)
 
@@ -459,6 +510,26 @@ def open_in_cursor(target_dir: Path) -> LaunchResult:
         return LaunchResult(False, f"Konnte Cursor nicht starten: {exc}")
 
 
+def open_in_android_studio(target_dir: Path) -> LaunchResult:
+    """Opens the project directory in Android Studio."""
+    invalid = _validate_target_dir(target_dir)
+    if invalid:
+        return invalid
+    executable = find_android_studio_executable()
+    if not executable:
+        return LaunchResult(
+            False,
+            "Android Studio wurde nicht gefunden. Bitte installieren Sie Android Studio "
+            "oder fügen Sie den Launcher ('studio64.exe' / 'studio') zum PATH hinzu.",
+        )
+    try:
+        resolved = str(target_dir.resolve())
+        _popen_gui_or_cli(executable, [resolved])
+        return LaunchResult(True, "In Android Studio geöffnet.", resolved)
+    except Exception as exc:
+        return LaunchResult(False, f"Konnte Android Studio nicht starten: {exc}")
+
+
 def open_in_terminal(target_dir: Path) -> LaunchResult:
     """Opens a terminal session in the project directory."""
     invalid = _validate_target_dir(target_dir)
@@ -524,6 +595,8 @@ def launch_project(
         return open_in_vscode(target_dir)
     if normalized == "cursor":
         return open_in_cursor(target_dir)
+    if normalized == "android-studio":
+        return open_in_android_studio(target_dir)
     if normalized == "terminal":
         return open_in_terminal(target_dir)
     return LaunchResult(False, f"Unbekanntes Ziel: '{target}'.")

@@ -179,6 +179,7 @@ class TemplateManager:
         if not template_meta:
             raise ValueError(f"Template '{template_id}' nicht gefunden.")
 
+        context = self._enrich_context(context, template_meta)
         template_path: Path = template_meta["path"]
         env = self._create_jinja_env(template_path)
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -653,6 +654,63 @@ class TemplateManager:
                 problems.append(f"GitHub Pull Request: {e}")
         return problems
 
+    def _enrich_context(self, context: dict, template_meta: dict) -> dict:
+        """Returns a copy of context enriched with select/text option defaults and Android package fields."""
+        ctx = dict(context)
+        options = template_meta.get("options", [])
+        option_ids = set()
+
+        for opt in options:
+            opt_id = opt.get("id")
+            if not opt_id:
+                continue
+            option_ids.add(opt_id)
+            opt_type = opt.get("type", "bool")
+            if opt_type in ("select", "text") and (opt_id not in ctx or ctx.get(opt_id) in (None, "")):
+                if "default" in opt:
+                    ctx[opt_id] = opt.get("default")
+
+        if "package_prefix" in ctx or "package_prefix" in option_ids:
+            raw_prefix = str(ctx.get("package_prefix") or "com.example").strip().strip(".")
+            prefix_segments: list[str] = []
+            for raw_seg in raw_prefix.split("."):
+                cleaned = re.sub(r"[^a-z0-9_]", "", raw_seg.lower())
+                if not cleaned:
+                    continue
+                if cleaned[0].isdigit():
+                    cleaned = f"_{cleaned}"
+                prefix_segments.append(cleaned)
+            if not prefix_segments:
+                prefix_segments = ["com", "example"]
+
+            raw_slug = str(ctx.get("project_slug") or ctx.get("project_name") or "app")
+            app_segment = re.sub(r"[^a-z0-9]", "", raw_slug.lower()) or "app"
+            if app_segment[0].isdigit():
+                app_segment = f"app{app_segment}"
+
+            ctx["package_prefix"] = ".".join(prefix_segments)
+            ctx["application_id"] = f"{ctx['package_prefix']}.{app_segment}"
+            ctx["package_name"] = ctx["application_id"]
+            ctx["package_path"] = ctx["application_id"].replace(".", "/")
+
+            raw_name = str(ctx.get("project_name") or "AndroidApp")
+            words = [w for w in re.split(r"[^a-zA-Z0-9]+", raw_name) if w]
+            pascal = "".join(w[0].upper() + w[1:] for w in words)
+            if not pascal or pascal[0].isdigit():
+                pascal = f"AndroidApp{pascal}"
+            ctx["app_class_name"] = pascal
+
+            if ctx.get("min_sdk") in (None, ""):
+                ctx["min_sdk"] = "26"
+            else:
+                ctx["min_sdk"] = str(ctx["min_sdk"])
+            if ctx.get("target_sdk") in (None, ""):
+                ctx["target_sdk"] = "35"
+            else:
+                ctx["target_sdk"] = str(ctx["target_sdk"])
+
+        return ctx
+
     def _should_include(self, rel_path: Path, filename: str, conditions: list[dict], context: dict) -> bool:
         """Returns False if a when-condition is not met."""
         if filename:
@@ -663,9 +721,17 @@ class TemplateManager:
             pattern = entry.get("pattern", "")
             ctx_key = entry.get("when", "")
             target_val = entry.get("value")
+            target_vals = entry.get("values")
+            not_val = entry.get("not_value")
             if full_rel.startswith(pattern) or full_rel.rstrip("/") == pattern.rstrip("/"):
-                if target_val is not None:
+                if target_vals is not None:
+                    if context.get(ctx_key) not in target_vals:
+                        return False
+                elif target_val is not None:
                     if context.get(ctx_key) != target_val:
+                        return False
+                elif not_val is not None:
+                    if context.get(ctx_key) == not_val:
                         return False
                 elif not context.get(ctx_key, False):
                     return False
@@ -1177,6 +1243,7 @@ class TemplateManager:
         if not template_meta:
             raise ValueError(f"Template '{template_id}' nicht gefunden.")
 
+        context = self._enrich_context(context, template_meta)
         template_path: Path = template_meta["path"]
         env = self._create_jinja_env(template_path)
         file_conditions: list[dict] = template_meta.get("file_conditions", [])
