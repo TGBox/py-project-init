@@ -89,6 +89,28 @@ TOOL_CATALOG: dict[str, ToolInfo] = {
         download_url="https://cmake.org/download/",
         windows_fallback_dirs=(r"C:\Program Files\CMake\bin",),
     ),
+    "java": ToolInfo(
+        tool_id="java",
+        display_name="Java / JDK (Temurin 17)",
+        description="Java Development Kit 17 (benötigt für Android- und Gradle-Builds).",
+        download_url="https://adoptium.net/",
+        windows_fallback_dirs=(
+            r"%JAVA_HOME%\bin",
+            r"C:\Program Files\Eclipse Adoptium\jdk-17\bin",
+            r"C:\Program Files\Android\Android Studio\jbr\bin",
+        ),
+    ),
+    "adb": ToolInfo(
+        tool_id="adb",
+        display_name="Android Platform Tools (adb)",
+        description="Android Debug Bridge zur Geräte- und Emulator-Verbindung (benötigt für Android-Apps).",
+        download_url="https://developer.android.com/tools/releases/platform-tools",
+        windows_fallback_dirs=(
+            r"%LOCALAPPDATA%\Android\Sdk\platform-tools",
+            r"%ANDROID_HOME%\platform-tools",
+            r"%ANDROID_SDK_ROOT%\platform-tools",
+        ),
+    ),
 }
 
 _WINDOWS_WINGET_PACKAGES: dict[str, str] = {
@@ -99,6 +121,8 @@ _WINDOWS_WINGET_PACKAGES: dict[str, str] = {
     "go": "GoLang.Go",
     "dotnet": "Microsoft.DotNet.SDK.9",
     "cmake": "Kitware.CMake",
+    "java": "EclipseAdoptium.Temurin.17.JDK",
+    "adb": "Google.PlatformTools",
 }
 
 _WINDOWS_SCOOP_PACKAGES: dict[str, str] = {
@@ -109,6 +133,8 @@ _WINDOWS_SCOOP_PACKAGES: dict[str, str] = {
     "go": "go",
     "dotnet": "dotnet-sdk",
     "cmake": "cmake",
+    "java": "temurin17-jdk",
+    "adb": "adb",
 }
 
 _WINDOWS_CHOCO_PACKAGES: dict[str, str] = {
@@ -119,6 +145,8 @@ _WINDOWS_CHOCO_PACKAGES: dict[str, str] = {
     "go": "golang",
     "dotnet": "dotnet-sdk",
     "cmake": "cmake",
+    "java": "temurin17",
+    "adb": "adb",
 }
 
 _MACOS_BREW_PACKAGES: dict[str, str] = {
@@ -129,6 +157,8 @@ _MACOS_BREW_PACKAGES: dict[str, str] = {
     "go": "go",
     "dotnet": "dotnet-sdk",
     "cmake": "cmake",
+    "java": "openjdk@17",
+    "adb": "android-platform-tools",
 }
 
 _LINUX_APT_PACKAGES: dict[str, str] = {
@@ -137,6 +167,8 @@ _LINUX_APT_PACKAGES: dict[str, str] = {
     "go": "golang-go",
     "dotnet": "dotnet-sdk-9.0",
     "cmake": "cmake",
+    "java": "openjdk-17-jdk",
+    "adb": "adb",
 }
 
 _LINUX_DNF_PACKAGES: dict[str, str] = {
@@ -145,6 +177,8 @@ _LINUX_DNF_PACKAGES: dict[str, str] = {
     "go": "golang",
     "dotnet": "dotnet-sdk-9.0",
     "cmake": "cmake",
+    "java": "java-17-openjdk-devel",
+    "adb": "android-tools",
 }
 
 
@@ -350,6 +384,8 @@ def refresh_process_path() -> None:
             "/usr/local/go/bin",
             "/usr/local/bin",
             "/opt/homebrew/bin",
+            "~/Library/Android/sdk/platform-tools",
+            "~/Android/Sdk/platform-tools",
         ])
 
     _append_missing_path_entries(candidates)

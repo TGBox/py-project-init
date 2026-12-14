@@ -162,6 +162,20 @@ class TestMainWindow(unittest.TestCase):
         self.assertEqual(rust_game_scripts.get("build"), "cargo build --release")
         self.assertTrue(self.window.agent_rule_checkboxes["rust_game_standards"].isChecked())
 
+        idx_android = self.window.template_combo.findData("android-app")
+        self.assertGreaterEqual(idx_android, 0)
+        self.window.template_combo.setCurrentIndex(idx_android)
+        android_scripts = self.window._get_custom_scripts_dict()
+        self.assertEqual(android_scripts.get("build"), "./gradlew assembleDebug")
+        self.assertEqual(android_scripts.get("test"), "./gradlew testDebugUnitTest")
+        self.assertEqual(android_scripts.get("lint"), "./gradlew lintDebug")
+        self.assertEqual(android_scripts.get("install"), "./gradlew installDebug")
+        self.assertTrue(self.window.agent_rule_checkboxes["android_kotlin_standards"].isChecked())
+        self.assertIn("package_prefix", self.window.option_texts)
+        self.window.option_texts["package_prefix"].setText("de.example.app")
+        collected_ctx = self.window._collect_context()
+        self.assertEqual(collected_ctx.get("package_prefix"), "de.example.app")
+
     def test_preview_dialog(self):
         """Tests that PreviewDialog loads files and displays content on selection and clicks."""
         # 1. Test dict format as produced by generator.preview()
@@ -242,6 +256,7 @@ class TestMainWindow(unittest.TestCase):
             self.window._on_generation_finished(True, "C:/fake/path", False)
             self.assertFalse(self.window.launcher_widget.isHidden())
             self.assertTrue(self.window.antigravity_btn.isEnabled())
+            self.assertTrue(self.window.android_studio_btn.isEnabled())
             self.assertTrue(self.window.claude_desktop_btn.isEnabled())
             self.assertTrue(self.window.claude_web_btn.isEnabled())
             self.assertTrue(self.window.vscode_btn.isEnabled())

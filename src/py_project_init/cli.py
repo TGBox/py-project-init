@@ -45,7 +45,7 @@ def run_cli(args: list[str] | None = None) -> int:
     parser.add_argument(
         "-t",
         "--template",
-        help="Vorlagen-ID (z. B. python-cli, python-fastapi, node-ts, rust-cli, cpp-juce-vst)",
+        help="Vorlagen-ID (z. B. python-cli, python-fastapi, node-ts, rust-cli, cpp-juce-vst, android-app)",
     )
     parser.add_argument(
         "-p",
@@ -176,7 +176,7 @@ def run_cli(args: list[str] | None = None) -> int:
         default=None,
         help=(
             "Projekt nach erfolgreicher Erstellung automatisch öffnen/übertragen "
-            "(explorer, antigravity, claude-desktop, claude-web, vscode, cursor, terminal)"
+            "(explorer, antigravity, claude-desktop, claude-web, vscode, cursor, android-studio, terminal)"
         ),
     )
     parser.add_argument(

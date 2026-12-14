@@ -107,6 +107,14 @@ rules:
     templates: ["cpp-juce-vst"]
     default: true
 
+  - id: "android_kotlin_standards"
+    name: "Android & Kotlin (Jetpack Compose) Richtlinien"
+    description: "Jetpack Compose Material 3 (UDF & StateFlow), Coroutines, MVVM/Repository-Architektur, Hilt/Koin DI, Gradle Version Catalog und Compose Tests."
+    file: "rules/android_kotlin_standards.md"
+    languages: ["Kotlin"]
+    templates: ["android-app"]
+    default: true
+
 skills:
   - id: "code-review"
     name: "Code-Review Skill"
@@ -117,7 +125,7 @@ skills:
 
   - id: "test-runner"
     name: "Test-Runner & Diagnose Skill"
-    description: "Automatisiertes Ausführen und Analysieren von Tests mit den passenden Werkzeugen des Projekts (pytest, cargo test, vitest, unity, ctest)."
+    description: "Automatisiertes Ausführen und Analysieren von Tests mit den passenden Werkzeugen des Projekts (pytest, cargo test, vitest, unity, ctest, gradle)."
     folder: "skills/test-runner"
     languages: ["all"]
     default: true

@@ -1,0 +1,94 @@
+package {{ application_id }}.data.repository
+
+{% if enable_room %}
+import {{ application_id }}.data.local.SampleDao
+import {{ application_id }}.data.local.SampleEntity
+{% endif %}
+{% if enable_networking %}
+import {{ application_id }}.data.remote.ApiService
+{% endif %}
+{% if di_framework == "hilt" %}
+import javax.inject.Inject
+import javax.inject.Singleton
+{% endif %}
+
+/**
+ * Abstraction for loading and storing sample entries.
+ */
+interface SampleRepository {
+    suspend fun getItems(): List<String>
+    suspend fun addItem(title: String)
+}
+
+/**
+ * Default repository combining optional Room persistence and Retrofit remote data.
+ */
+{% if di_framework == "hilt" %}
+@Singleton
+class DefaultSampleRepository @Inject constructor(
+{% if enable_room %}
+    private val sampleDao: SampleDao,
+{% endif %}
+{% if enable_networking %}
+    private val apiService: ApiService,
+{% endif %}
+) : SampleRepository {
+{% else %}
+class DefaultSampleRepository(
+{% if enable_room %}
+    private val sampleDao: SampleDao? = null,
+{% endif %}
+{% if enable_networking %}
+    private val apiService: ApiService? = null,
+{% endif %}
+) : SampleRepository {
+{% endif %}
+    private val fallbackItems = mutableListOf("Willkommen bei {{ project_name }}")
+
+    override suspend fun getItems(): List<String> {
+{% if enable_room %}
+{% if di_framework == "hilt" %}
+        val local = sampleDao.getAll().map { it.title }
+        if (local.isNotEmpty()) {
+            return local
+        }
+{% else %}
+        val local = sampleDao?.getAll()?.map { it.title }.orEmpty()
+        if (local.isNotEmpty()) {
+            return local
+        }
+{% endif %}
+{% endif %}
+{% if enable_networking %}
+        try {
+{% if di_framework == "hilt" %}
+            val remote = apiService.fetchSamples().map { it.title }
+{% else %}
+            val remote = apiService?.fetchSamples()?.map { it.title }.orEmpty()
+{% endif %}
+            if (remote.isNotEmpty()) {
+                return remote
+            }
+        } catch (_: Exception) {
+            // Fall back to local/in-memory items when offline
+        }
+{% endif %}
+        return fallbackItems.toList()
+    }
+
+    override suspend fun addItem(title: String) {
+{% if enable_room %}
+{% if di_framework == "hilt" %}
+        sampleDao.insert(SampleEntity(title = title))
+{% else %}
+        if (sampleDao != null) {
+            sampleDao.insert(SampleEntity(title = title))
+        } else {
+            fallbackItems.add(title)
+        }
+{% endif %}
+{% else %}
+        fallbackItems.add(title)
+{% endif %}
+    }
+}

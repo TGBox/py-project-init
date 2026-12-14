@@ -36,6 +36,7 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("unity-game", self.manager.templates)
         self.assertIn("vscode-extension", self.manager.templates)
         self.assertIn("cpp-juce-vst", self.manager.templates)
+        self.assertIn("android-app", self.manager.templates)
 
     def test_get_available_hooks(self):
         """Ensures hooks are discovered with metadata."""
@@ -117,6 +118,13 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("general_guidelines", rust_game_rec["rules"])
         self.assertIn("rust_standards", rust_game_rec["rules"])
         self.assertIn("rust_game_standards", rust_game_rec["rules"])
+
+        # Android Kotlin recommendations
+        android_rec = self.manager.get_recommended_agent_configs("android-app", "Kotlin")
+        self.assertIn("general_guidelines", android_rec["rules"])
+        self.assertIn("android_kotlin_standards", android_rec["rules"])
+        self.assertIn("code-review", android_rec["skills"])
+        self.assertIn("test-runner", android_rec["skills"])
 
     def test_merge_gitignore(self):
         """Verifies intelligent merging of gitignore without duplicates."""
@@ -804,6 +812,104 @@ class TestTemplateManager(unittest.TestCase):
                 parsed = json.loads(files[json_path]["content"])
                 self.assertIsInstance(parsed, dict)
 
+    def test_preview_android_app(self):
+        """Verifies template rendering, package paths, and conditional files for android-app."""
+        # 1. Navigation + MVVM + Hilt + Room + Networking + Tests + CI + Custom package_prefix
+        ctx_full = {
+            "project_name": "Habit Tracker",
+            "project_slug": "habit_tracker",
+            "description": "Meine Android App",
+            "app_type": "navigation_mvvm",
+            "package_prefix": "de.firma.mobile",
+            "min_sdk": "26",
+            "target_sdk": "35",
+            "di_framework": "hilt",
+            "enable_room": True,
+            "enable_networking": True,
+            "enable_tests": True,
+            "github_actions": True,
+            "enable_git_hooks": False,
+            "enable_agent_configs": True,
+            "selected_agent_rules": ["general_guidelines", "android_kotlin_standards"],
+            "selected_agent_skills": ["code-review", "test-runner"],
+        }
+        files_full = self.manager.preview("android-app", ctx_full)
+        pkg_dir = "app/src/main/java/de/firma/mobile/habittracker"
+        self.assertIn("settings.gradle.kts", files_full)
+        self.assertIn("gradle/libs.versions.toml", files_full)
+        self.assertIn("app/build.gradle.kts", files_full)
+        self.assertIn(f"{pkg_dir}/HabitTrackerApplication.kt", files_full)
+        self.assertIn(f"{pkg_dir}/MainActivity.kt", files_full)
+        self.assertIn(f"{pkg_dir}/di/AppModule.kt", files_full)
+        self.assertIn(f"{pkg_dir}/data/local/AppDatabase.kt", files_full)
+        self.assertIn(f"{pkg_dir}/data/remote/ApiService.kt", files_full)
+        self.assertIn(f"{pkg_dir}/ui/navigation/AppNavHost.kt", files_full)
+        self.assertIn(f"{pkg_dir}/ui/screens/DetailScreen.kt", files_full)
+        self.assertNotIn(f"{pkg_dir}/ui/screens/ExploreScreen.kt", files_full)
+        self.assertIn("app/src/test/java/de/firma/mobile/habittracker/MainViewModelTest.kt", files_full)
+        self.assertIn("app/src/androidTest/java/de/firma/mobile/habittracker/MainScreenTest.kt", files_full)
+        self.assertIn(".github/workflows/android-ci.yml", files_full)
+        self.assertIn(".agents/rules/android_kotlin_standards.md", files_full)
+
+        app_gradle = files_full["app/build.gradle.kts"]["content"]
+        self.assertIn('applicationId = "de.firma.mobile.habittracker"', app_gradle)
+        self.assertIn('versionName = "0.1.0"', app_gradle)
+        self.assertIn("versionCode = 1", app_gradle)
+        self.assertIn("minSdk = 26", app_gradle)
+        self.assertIn("targetSdk = 35", app_gradle)
+        self.assertNotIn("{{", app_gradle)
+
+        manifest = files_full["app/src/main/AndroidManifest.xml"]["content"]
+        self.assertIn("android.permission.INTERNET", manifest)
+        self.assertIn('android:name=".HabitTrackerApplication"', manifest)
+        self._assert_markdownlint_compliant(files_full["README.md"]["content"])
+
+        # 2. Bottom-Nav + Koin without Room/Networking
+        ctx_koin = {
+            "project_name": "shop-companion",
+            "project_slug": "shop_companion",
+            "app_type": "bottom_nav",
+            "package_prefix": "com.example",
+            "min_sdk": "29",
+            "target_sdk": "35",
+            "di_framework": "koin",
+            "enable_room": False,
+            "enable_networking": False,
+            "enable_tests": True,
+            "github_actions": True,
+        }
+        files_koin = self.manager.preview("android-app", ctx_koin)
+        koin_dir = "app/src/main/java/com/example/shopcompanion"
+        self.assertIn(f"{koin_dir}/ShopCompanionApplication.kt", files_koin)
+        self.assertIn(f"{koin_dir}/ui/screens/ExploreScreen.kt", files_koin)
+        self.assertIn(f"{koin_dir}/ui/screens/SettingsScreen.kt", files_koin)
+        self.assertNotIn(f"{koin_dir}/ui/screens/DetailScreen.kt", files_koin)
+        self.assertNotIn(f"{koin_dir}/data/local/AppDatabase.kt", files_koin)
+        self.assertNotIn(f"{koin_dir}/data/remote/ApiService.kt", files_koin)
+        self.assertIn("startKoin", files_koin[f"{koin_dir}/ShopCompanionApplication.kt"]["content"])
+
+        # 3. Single-Screen without DI, Tests or CI
+        ctx_min = {
+            "project_name": "mini-notes",
+            "project_slug": "mini_notes",
+            "app_type": "single_screen",
+            "di_framework": "none",
+            "enable_room": False,
+            "enable_networking": False,
+            "enable_tests": False,
+            "github_actions": False,
+        }
+        files_min = self.manager.preview("android-app", ctx_min)
+        min_dir = "app/src/main/java/com/example/mininotes"
+        self.assertIn(f"{min_dir}/MainActivity.kt", files_min)
+        self.assertNotIn(f"{min_dir}/MiniNotesApplication.kt", files_min)
+        self.assertNotIn(f"{min_dir}/di/AppModule.kt", files_min)
+        self.assertNotIn(f"{min_dir}/ui/navigation/AppNavHost.kt", files_min)
+        self.assertNotIn(".github/workflows/android-ci.yml", files_min)
+        self.assertFalse(any(p.startswith("app/src/test/") for p in files_min))
+        self.assertFalse(any(p.startswith("app/src/androidTest/") for p in files_min))
+        self._assert_markdownlint_compliant(files_min["README.md"]["content"])
+
     def test_retrofit_functionality(self):
         """Verifies retrofitting hooks and agent configs into an existing project."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1208,6 +1314,9 @@ class TestTemplateManager(unittest.TestCase):
             ("cpp-juce-vst", {"plugin_type": "effect", "juce_source": "fetchcontent", "cpp_standard": "20", "plugin_formats": "vst3_standalone", "enable_tests": True}),
             ("cpp-juce-vst", {"plugin_type": "synth", "juce_source": "submodule", "cpp_standard": "17", "plugin_formats": "vst3_au_standalone", "enable_tests": False}),
             ("cpp-juce-vst", {"plugin_type": "midi_fx", "juce_source": "fetchcontent", "cpp_standard": "20", "plugin_formats": "vst3_only", "enable_tests": True}),
+            ("android-app", {"app_type": "navigation_mvvm", "package_prefix": "com.example", "min_sdk": "26", "target_sdk": "35", "di_framework": "hilt", "enable_room": True, "enable_networking": True, "enable_tests": True}),
+            ("android-app", {"app_type": "bottom_nav", "package_prefix": "de.test", "min_sdk": "24", "target_sdk": "34", "di_framework": "koin", "enable_room": False, "enable_networking": False, "enable_tests": True}),
+            ("android-app", {"app_type": "single_screen", "package_prefix": "com.example", "min_sdk": "31", "target_sdk": "36", "di_framework": "none", "enable_room": False, "enable_networking": False, "enable_tests": False}),
         ]
 
         for t_id, extra_ctx in variants:

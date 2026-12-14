@@ -44,7 +44,7 @@ from py_project_init.ui.dialogs import (
     ToolInstallDialog,
 )
 
-CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake"]
+CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake", "java", "adb"]
 _VALID_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
 
 
@@ -194,6 +194,7 @@ class MainWindow(QMainWindow):
         self.tool_badges: dict[str, QWidget] = {}
         self.option_checkboxes: dict[str, QCheckBox] = {}
         self.option_selects: dict[str, QComboBox] = {}
+        self.option_texts: dict[str, QLineEdit] = {}
         self.hook_checkboxes: dict[str, QCheckBox] = {}
         self.agent_rule_checkboxes: dict[str, QCheckBox] = {}
         self.agent_skill_checkboxes: dict[str, QCheckBox] = {}
@@ -1068,6 +1069,11 @@ class MainWindow(QMainWindow):
         self.antigravity_btn.clicked.connect(self._open_in_antigravity)
         launcher_row1.addWidget(self.antigravity_btn)
 
+        self.android_studio_btn = QPushButton("📱 Android Studio")
+        self.android_studio_btn.setToolTip("Projekt in Android Studio öffnen")
+        self.android_studio_btn.clicked.connect(self._open_in_android_studio)
+        launcher_row1.addWidget(self.android_studio_btn)
+
         launcher_row2 = QHBoxLayout()
         launcher_row2.setSpacing(6)
 
@@ -1472,6 +1478,13 @@ class MainWindow(QMainWindow):
                 "test": "ctest --test-dir build -C Release --output-on-failure",
                 "format": "clang-format -i source/*.h source/*.cpp",
             }
+        elif "android" in t_id or "kotlin" in lang:
+            return {
+                "build": "./gradlew assembleDebug",
+                "test": "./gradlew testDebugUnitTest",
+                "lint": "./gradlew lintDebug",
+                "install": "./gradlew installDebug",
+            }
         elif "fastapi" in t_id:
             return {
                 "main": "src.main:run",
@@ -1522,7 +1535,8 @@ class MainWindow(QMainWindow):
             "configure": "CMake konfigurieren",
             "main": "App ausführen",
             "test": "Testsuite ausführen",
-            "build": "Exe erstellen",
+            "build": "Build / Artefakt erstellen",
+            "install": "Auf Gerät/Emulator installieren",
             "format": "Code formatieren",
             "lint": "Code prüfen",
         }
@@ -1724,6 +1738,7 @@ class MainWindow(QMainWindow):
                 w.deleteLater()
         self.option_checkboxes.clear()
         self.option_selects = {}
+        self.option_texts = {}
 
         template_id = self.template_combo.currentData()
         if not template_id:
@@ -1795,6 +1810,28 @@ class MainWindow(QMainWindow):
                 self.options_layout.addWidget(combo)
                 self.options_layout.addWidget(desc_label)
                 self.option_selects[opt_id] = combo
+
+            elif opt_type == "text":
+                header = QLabel(f"<b>{opt.get('label', opt_id)}</b>")
+                if opt.get("description"):
+                    header.setToolTip(opt["description"])
+                self.options_layout.addWidget(header)
+
+                line_edit = QLineEdit()
+                line_edit.setText(str(opt.get("default", "")))
+                if opt.get("placeholder"):
+                    line_edit.setPlaceholderText(str(opt["placeholder"]))
+                if opt.get("description"):
+                    line_edit.setToolTip(opt["description"])
+                self.options_layout.addWidget(line_edit)
+
+                if opt.get("description"):
+                    desc_label = QLabel(opt["description"])
+                    desc_label.setObjectName("mutedLabel")
+                    desc_label.setWordWrap(True)
+                    self.options_layout.addWidget(desc_label)
+
+                self.option_texts[opt_id] = line_edit
 
             else:  # bool (Checkbox)
                 cb = _add_wrapping_checkbox(
@@ -1999,6 +2036,8 @@ class MainWindow(QMainWindow):
             context[opt_id] = cb.isChecked()
         for opt_id, combo in self.option_selects.items():
             context[opt_id] = combo.currentData()
+        for opt_id, line_edit in self.option_texts.items():
+            context[opt_id] = line_edit.text().strip() or line_edit.placeholderText().strip()
 
         return context
 
@@ -2392,6 +2431,9 @@ class MainWindow(QMainWindow):
     def _open_in_cursor(self):
         self._execute_launch("cursor", auto=False)
 
+    def _open_in_android_studio(self):
+        self._execute_launch("android-studio", auto=False)
+
     def _open_in_terminal(self):
         self._execute_launch("terminal", auto=False)
 
@@ -2455,12 +2497,11 @@ class MainWindow(QMainWindow):
             "<p>Ein modernes Werkzeug zur Initialisierung von Programmierprojekten mit Jinja2-Vorlagen.</p>"
             "<p><b>Funktionen:</b></p>"
             "<ul>"
-            "<li>Unterstützt Python (CLI, FastAPI, GUI), Rust (CLI, GUI), Node/TypeScript, Go, C# (.NET/Unity) und C++ (JUCE VST)</li>"
-            "<li>Unterstützt Python (CLI, FastAPI, GUI), Rust (CLI, GUI, Game) und Node/TypeScript</li>"
+            "<li>Unterstützt Python (CLI, FastAPI, GUI, Game, TUI), Rust (CLI, GUI, Game), Node/TypeScript, Web, Go, C# (.NET/Unity), C++ (JUCE VST) und Android (Kotlin & Jetpack Compose)</li>"
             "<li>Optimierte Pipeline: uv init → uv venv → git init mit Git-Hooks (SemVer, Conventional Commits)</li>"
             "<li>Modulare Generierung von Coding-Agent-Regeln und Skills (.agents/ & AGENTS.md)</li>"
             "<li>Interaktive Live-Vorschau: Virtuelle Dateistruktur und Syntax-Inhalte vor der Erstellung prüfen</li>"
-            "<li>IDE- & Quickstart-Launcher: Direktes Öffnen in Antigravity IDE, Claude Desktop, Claude.ai, VS Code, Cursor oder im Terminal</li>"
+            "<li>IDE- & Quickstart-Launcher: Direktes Öffnen in Antigravity IDE, Android Studio, Claude Desktop, Claude.ai, VS Code, Cursor oder im Terminal</li>"
             "<li>Retrofit-Modus: Git-Hooks & Agent-Regeln nachträglich in bestehende Repos einbinden</li>"
             "<li>Vorlagen-Ersteller: Eigene Vorlagen direkt aus bestehenden Projekten ableiten</li>"
             "<li>Headless CLI-Modus (--list, --preview, --gui)</li>"

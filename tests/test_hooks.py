@@ -1167,6 +1167,84 @@ class TestGitHooks(unittest.TestCase):
             self.assertIn("YAML-Linting aktiv", res_ok.stdout)
             self.assertIn("Code-Linter-Gate aktiv", res_ok.stdout)
 
+    def test_pre_commit_blocks_android_keystore_and_local_properties(self):
+        """Verifies pre-commit blocks staged .jks/.keystore and local.properties files."""
+        hook_path = self.hooks_dir / "pre-commit"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            proj = Path(temp_dir)
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+
+            (proj / "release.jks").write_text("dummy-keystore", encoding="utf-8")
+            subprocess.run(["git", "add", "release.jks"], cwd=proj, check=True)
+            res_jks = subprocess.run([self.bash, str(hook_path)], cwd=proj, capture_output=True, text=True)
+            self.assertNotEqual(res_jks.returncode, 0, "pre-commit should block .jks files")
+            subprocess.run(["git", "rm", "--cached", "release.jks"], cwd=proj, check=True, capture_output=True)
+
+            (proj / "local.properties").write_text("sdk.dir=C:/Android/Sdk\n", encoding="utf-8")
+            subprocess.run(["git", "add", "local.properties"], cwd=proj, check=True)
+            res_lp = subprocess.run([self.bash, str(hook_path)], cwd=proj, capture_output=True, text=True)
+            self.assertNotEqual(res_lp.returncode, 0, "pre-commit should block local.properties")
+
+    def test_post_commit_and_pre_push_android_gradle_versioning(self):
+        """Verifies post-commit bumps versionName and versionCode in app/build.gradle.kts and pre-push reads it."""
+        post_commit_hook = self.hooks_dir / "post-commit"
+        pre_push_hook = self.hooks_dir / "pre-push"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            proj = Path(temp_dir)
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.autotag", "true"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.renewtagonpush", "true"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.smarttests", "true"], cwd=proj, check=True)
+
+            (proj / "app").mkdir(parents=True)
+            (proj / "app" / "build.gradle.kts").write_text(
+                'android {\n    defaultConfig {\n        versionCode = 1\n        versionName = "0.1.0"\n    }\n}\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "feat: initial android setup"], cwd=proj, check=True)
+
+            env = {**os.environ, "GIT_HOOKS_NON_INTERACTIVE": "1"}
+            res_pc = subprocess.run(
+                [self.bash, str(post_commit_hook)],
+                cwd=proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res_pc.returncode, 0, f"post-commit failed: {res_pc.stderr}")
+            gradle_txt = (proj / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+            self.assertIn('versionName = "0.2.0"', gradle_txt)
+            self.assertIn("versionCode = 2", gradle_txt)
+            self.assertIn("## SemVer v0.2.0", (proj / "CHANGELOG.md").read_text(encoding="utf-8"))
+
+            subprocess.run(["git", "checkout", "-b", "feature/android-ver"], cwd=proj, check=True)
+            (proj / "README.md").write_text("# Docs\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "docs: add readme"], cwd=proj, check=True)
+            sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj, text=True).strip()
+            push_input = f"refs/heads/feature/android-ver {sha} refs/heads/feature/android-ver 0000000000000000000000000000000000000000\n"
+
+            res_pp = subprocess.run(
+                [self.bash, str(pre_push_hook), "origin", "https://example.com/repo.git"],
+                input=push_input,
+                cwd=proj,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res_pp.returncode, 0, f"pre-push failed: {res_pp.stderr}")
+            self.assertIn("v0.2.0", res_pp.stdout)
+            tags = subprocess.check_output(["git", "tag"], cwd=proj, text=True)
+            self.assertIn("v0.2.0", tags)
+
 
 if __name__ == "__main__":
     unittest.main()

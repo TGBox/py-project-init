@@ -1,0 +1,12 @@
+package {{ application_id }}.data.remote
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Network transfer object serialized via kotlinx.serialization.
+ */
+@Serializable
+data class SampleDto(
+    val id: Int,
+    val title: String,
+)

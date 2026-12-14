@@ -1,0 +1,14 @@
+package {{ application_id }}.data.local
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+/**
+ * Room database entity representing a stored item.
+ */
+@Entity(tableName = "samples")
+data class SampleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+)

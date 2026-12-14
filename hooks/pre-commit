@@ -38,6 +38,17 @@ for FILE in $STAGED_FILES; do
     exit 1
   fi
 
+  # Prüfung auf Android Signing-Keystores & lokale SDK-Konfiguration
+  case "$FILE" in
+    *.jks|*.keystore|*/local.properties|local.properties)
+      echo "----------------------------------------------------------------" >&2
+      echo "FEHLER: Gestagte Datei '$FILE' enthält lokale SDK-Pfade oder Signing-Keys!" >&2
+      echo "Keystores (*.jks, *.keystore) und 'local.properties' dürfen nicht ins Git-Repository committet werden." >&2
+      echo "----------------------------------------------------------------" >&2
+      exit 1
+      ;;
+  esac
+
   # Prüfung auf private Schlüssel und Tokens
   if [ -f "$FILE" ]; then
     if grep -Eq 'BEGIN (RSA|OPENSSH|EC|DSA)? PRIVATE KEY' "$FILE" 2>/dev/null; then
