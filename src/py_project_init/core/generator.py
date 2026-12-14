@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 import yaml
 from jinja2 import Environment, FileSystemLoader
@@ -25,6 +26,7 @@ class TemplateManager:
     # Replaceable in tests (fake client without network access)
     gitlab_client_factory = GitLabClient
     github_client_factory = GitHubClient
+    _sleep = staticmethod(time.sleep)
 
     @staticmethod
     def _run_hidden(cmd, **kwargs) -> subprocess.CompletedProcess:
@@ -584,6 +586,12 @@ class TemplateManager:
         if remote_default and not repo.get("empty_repo"):
             default_branch = remote_default
             res = self._git(target_dir, "fetch", "origin", default_branch)
+            for delay in (1.0, 2.0):
+                if res.returncode == 0:
+                    break
+                log_callback(f"GitHub synchronisiert Default-Branch '{default_branch}' noch – erneuter Fetch in {int(delay)}s...")
+                self._sleep(delay)
+                res = self._git(target_dir, "fetch", "origin", default_branch)
             if res.returncode != 0:
                 output = res.stderr.strip() or res.stdout.strip()
                 log_callback(f"✖ git fetch fehlgeschlagen: {output}")
@@ -609,6 +617,24 @@ class TemplateManager:
             "create_pr": bool(cfg.get("create_pr", True)),
             "project_name": name,
         }
+
+    @staticmethod
+    def _is_transient_github_pr_error(exc: GitHubError) -> bool:
+        """Returns True when a GitHub PR creation error is likely caused by freshly pushed ref propagation lag."""
+        if exc.status in (404, 500, 502, 503):
+            return True
+        if exc.status == 422:
+            msg = str(exc).lower()
+            return any(
+                marker in msg
+                for marker in (
+                    "not all refs are readable",
+                    "no commits between",
+                    "cannot be resolved",
+                    "head",
+                )
+            )
+        return False
 
     def _push_to_github(self, target_dir: Path, state: dict, log_callback) -> list[str]:
         """Pushes the initial commit and opens a pull request work_branch -> default_branch."""
@@ -640,18 +666,35 @@ class TemplateManager:
 
         # A PR only makes sense if the work branch carries the project commit on top of the server's default branch
         if state["create_pr"] and state["based_on_remote"] and work_branch != default_branch:
-            try:
-                pr = state["client"].create_pull_request(
-                    state["owner"],
-                    state["project_name"],
-                    work_branch,
-                    default_branch,
-                    f"Initiales Projekt-Setup: {state['project_name']}",
-                )
-                log_callback(f"Pull Request angelegt: {pr.get('html_url', '')}")
-            except GitHubError as e:
-                log_callback(f"✖ Pull Request konnte nicht angelegt werden: {e}")
-                problems.append(f"GitHub Pull Request: {e}")
+            retry_delays = (1.0, 2.0, 3.0)
+            for attempt in range(len(retry_delays) + 1):
+                try:
+                    pr = state["client"].create_pull_request(
+                        state["owner"],
+                        state["project_name"],
+                        work_branch,
+                        default_branch,
+                        f"Initiales Projekt-Setup: {state['project_name']}",
+                    )
+                    log_callback(f"Pull Request angelegt: {pr.get('html_url', '')}")
+                    break
+                except GitHubError as e:
+                    if attempt < len(retry_delays) and self._is_transient_github_pr_error(e):
+                        delay = retry_delays[attempt]
+                        log_callback(
+                            f"GitHub synchronisiert die neuen Refs noch – erneuter Versuch für Pull Request in {int(delay)}s..."
+                        )
+                        self._sleep(delay)
+                        continue
+                    hint = ""
+                    if "not all refs are readable" in str(e).lower():
+                        hint = (
+                            " – Hinweis: Falls das Problem bestehen bleibt, prüfe die GitHub-Token-Berechtigungen "
+                            "(Fine-Grained PAT benötigt 'Contents: Read and write' und 'Pull requests: Read and write')."
+                        )
+                    log_callback(f"✖ Pull Request konnte nicht angelegt werden: {e}{hint}")
+                    problems.append(f"GitHub Pull Request: {e}{hint}")
+                    break
         return problems
 
     def _enrich_context(self, context: dict, template_meta: dict) -> dict:

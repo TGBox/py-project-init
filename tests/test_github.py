@@ -192,6 +192,72 @@ class TestGitHubIntegration(unittest.TestCase):
         # owner was a display name -> created under current user (owner=None)
         self.assertEqual(calls["create_repo"], [("hub-net", None, "main", "private")])
 
+    def test_pull_request_retries_on_transient_422_not_all_refs_readable(self):
+        base_fake, calls = _make_fake_client(self.server)
+        sleeps: list[float] = []
+        self.manager._sleep = sleeps.append
+
+        class FlakyPrClient(base_fake):
+            def create_pull_request(self, owner, repo, source, target, title, body=""):
+                calls["pull_requests"].append((owner, repo, source, target))
+                if len(calls["pull_requests"]) < 3:
+                    raise GitHubError("HTTP 422: Validation Failed (not all refs are readable)", 422)
+                return {"html_url": f"https://github.com/{owner}/{repo}/pull/1", "number": 1}
+
+        _target, problems = self._generate(FlakyPrClient, self._context())
+        self.assertEqual(problems, [])
+        self.assertEqual(len(calls["pull_requests"]), 3)
+        self.assertEqual(sleeps, [1.0, 2.0])
+
+    def test_pull_request_422_persistent_hint_and_no_retry_on_403(self):
+        base_fake, calls = _make_fake_client(self.server)
+
+        # 1. Persistent 422 retries 4 times total and appends token permission hint
+        sleeps_422: list[float] = []
+        self.manager._sleep = sleeps_422.append
+
+        class Persistent422Client(base_fake):
+            def create_pull_request(self, owner, repo, source, target, title, body=""):
+                calls["pull_requests"].append((owner, repo, source, target))
+                raise GitHubError("HTTP 422: Validation Failed (not all refs are readable)", 422)
+
+        _target, problems_422 = self._generate(Persistent422Client, self._context())
+        self.assertEqual(len(calls["pull_requests"]), 4)
+        self.assertEqual(sleeps_422, [1.0, 2.0, 3.0])
+        self.assertEqual(len(problems_422), 1)
+        self.assertIn("Fine-Grained PAT", problems_422[0])
+
+        # 2. Non-transient 403 does not retry
+        with tempfile.TemporaryDirectory() as extra_dir:
+            extra_srv = Path(extra_dir) / "server"
+            extra_srv.mkdir()
+            base_403, calls_403 = _make_fake_client(extra_srv)
+            sleeps_403: list[float] = []
+            self.manager._sleep = sleeps_403.append
+
+            class ForbiddenClient(base_403):
+                def create_pull_request(self, owner, repo, source, target, title, body=""):
+                    calls_403["pull_requests"].append((owner, repo, source, target))
+                    raise GitHubError("HTTP 403: Resource not accessible by integration", 403)
+
+            self.manager.github_client_factory = ForbiddenClient
+            target_dir = Path(extra_dir) / "hub-net-403"
+            env_cfg = self.root / "gitconfig"
+            old = os.environ.get("GIT_CONFIG_GLOBAL")
+            os.environ["GIT_CONFIG_GLOBAL"] = str(env_cfg)
+            try:
+                problems_403 = self.manager.generate(target_dir, "mini", self._context(), log_callback=lambda _m: None)
+            finally:
+                if old is None:
+                    os.environ.pop("GIT_CONFIG_GLOBAL", None)
+                else:
+                    os.environ["GIT_CONFIG_GLOBAL"] = old
+
+        self.assertEqual(len(calls_403["pull_requests"]), 1)
+        self.assertEqual(sleeps_403, [])
+        self.assertEqual(len(problems_403), 1)
+        self.assertIn("403", problems_403[0])
+
 
 
 class TestGitHubClient(unittest.TestCase):
