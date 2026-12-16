@@ -679,6 +679,17 @@ class TemplateManager:
                     log_callback(f"Pull Request angelegt: {pr.get('html_url', '')}")
                     break
                 except GitHubError as e:
+                    if "not all refs are readable" in str(e).lower():
+                        contents_checker = getattr(state["client"], "has_contents_read_access", None)
+                        if callable(contents_checker) and contents_checker(state["owner"], state["project_name"]) is False:
+                            msg = (
+                                f"{e} – Dem GitHub-Token fehlt die Berechtigung 'Contents: Read-only' "
+                                "(oder 'Read and write') für dieses Repository. "
+                                "Bitte im Fine-Grained PAT unter 'Repository permissions → Contents' aktivieren."
+                            )
+                            log_callback(f"✖ Pull Request konnte nicht angelegt werden: {msg}")
+                            problems.append(f"GitHub Pull Request: {msg}")
+                            break
                     if attempt < len(retry_delays) and self._is_transient_github_pr_error(e):
                         delay = retry_delays[attempt]
                         log_callback(
@@ -690,7 +701,7 @@ class TemplateManager:
                     if "not all refs are readable" in str(e).lower():
                         hint = (
                             " – Hinweis: Falls das Problem bestehen bleibt, prüfe die GitHub-Token-Berechtigungen "
-                            "(Fine-Grained PAT benötigt 'Contents: Read and write' und 'Pull requests: Read and write')."
+                            "(Fine-Grained PAT benötigt 'Contents: Read-only' oder 'Read and write' sowie 'Pull requests: Read and write')."
                         )
                     log_callback(f"✖ Pull Request konnte nicht angelegt werden: {e}{hint}")
                     problems.append(f"GitHub Pull Request: {e}{hint}")
