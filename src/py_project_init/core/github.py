@@ -160,6 +160,40 @@ class GitHubClient:
         }
         return self._request("POST", f"/repos/{self._enc(owner)}/{self._enc(repo)}/pulls", data)
 
+    def has_contents_read_access(self, owner: str, repo: str) -> bool | None:
+        """Returns True if Contents can be read, False on 403, or None if indeterminate."""
+        try:
+            self._request("GET", f"/repos/{self._enc(owner)}/{self._enc(repo)}/branches?per_page=1")
+            return True
+        except GitHubError as e:
+            if e.status == 403:
+                return False
+            return None
+
+    def probe_contents_read_access(self, owner: str = "") -> bool | None:
+        """Probes Contents read access using a single private repository (public repos always allow read)."""
+        path = (
+            f"/orgs/{self._enc(owner)}/repos?type=private&sort=updated&per_page=1"
+            if owner
+            else "/user/repos?visibility=private&affiliation=owner&sort=updated&per_page=1"
+        )
+        try:
+            repos = self._request("GET", path)
+        except GitHubError:
+            return None
+
+        if not isinstance(repos, list) or not repos:
+            return None
+        first = repos[0]
+        if not isinstance(first, dict) or first.get("private") is False:
+            return None
+
+        repo_name = first.get("name")
+        repo_owner = (first.get("owner") or {}).get("login")
+        if not repo_name or not repo_owner:
+            return None
+        return self.has_contents_read_access(repo_owner, repo_name)
+
 
 # ── Token storage (Windows Credential Manager via keyring, env var, gh CLI fallback) ──
 

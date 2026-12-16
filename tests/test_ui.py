@@ -576,6 +576,49 @@ class TestMainWindow(unittest.TestCase):
             finally:
                 self.window.settings = orig_settings
 
+    def test_github_connection_test_checks_fine_grained_pat_contents_permission(self):
+        """Verifies tooltip guidance and Fine-Grained PAT Contents checks during connection test."""
+        tooltip = self.window.github_token_input.toolTip()
+        for expected in ("Fine-Grained PAT", "Administration", "Contents", "Pull requests"):
+            self.assertIn(expected, tooltip)
+
+        with tempfile.TemporaryDirectory() as td:
+            isolated_settings = QSettings(str(Path(td) / "settings.ini"), QSettings.IniFormat)
+            orig_settings = self.window.settings
+            self.window.settings = isolated_settings
+            try:
+                self.window.remote_github_rb.setChecked(True)
+                self.window.github_url_input.setText("https://github.com")
+                self.window.github_owner_input.clear()
+                self.window.github_token_input.setText("github_pat_dummy")
+
+                for probe_result, expect_warning, expected_snippet in (
+                    (False, True, "Contents: Read-only"),
+                    (True, False, "'Contents'-Lesezugriff vorhanden"),
+                    (None, False, "Fine-Grained PAT erkannt"),
+                ):
+                    with patch("py_project_init.ui.main_window.GitHubClient") as mock_client_cls, \
+                         patch("py_project_init.ui.main_window.save_github_token", return_value=True), \
+                         patch("py_project_init.ui.main_window.QMessageBox.warning") as mock_warn, \
+                         patch("py_project_init.ui.main_window.QMessageBox.information") as mock_info:
+                        mock_client = mock_client_cls.return_value
+                        mock_client.current_user.return_value = {"login": "TGBox", "name": "Daniel Rösch"}
+                        mock_client.probe_contents_read_access.return_value = probe_result
+
+                        self.window._test_github_connection()
+
+                        mock_client.probe_contents_read_access.assert_called_once_with("")
+                        if expect_warning:
+                            mock_warn.assert_called_once()
+                            mock_info.assert_not_called()
+                            self.assertIn(expected_snippet, mock_warn.call_args[0][2])
+                        else:
+                            mock_info.assert_called_once()
+                            mock_warn.assert_not_called()
+                            self.assertIn(expected_snippet, mock_info.call_args[0][2])
+            finally:
+                self.window.settings = orig_settings
+
     def test_left_tabs_fit_without_horizontal_scroll_when_maximized(self):
         """Verifies left tabs fit without horizontal scrolling when maximized and linked labels sync enabled state."""
         self.window.show()

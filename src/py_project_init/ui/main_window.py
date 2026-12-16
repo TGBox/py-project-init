@@ -598,7 +598,17 @@ class MainWindow(QMainWindow):
 
         self.github_token_input = QLineEdit()
         self.github_token_input.setEchoMode(QLineEdit.Password)
-        self.github_token_input.setPlaceholderText("Personal Access Token mit Scope 'repo'")
+        self.github_token_input.setPlaceholderText(
+            "Classic PAT ('repo') oder Fine-Grained PAT ('Administration', 'Contents', 'Pull requests')"
+        )
+        self.github_token_input.setToolTip(
+            "Benötigte Berechtigungen:\n"
+            "• Classic PAT: Scope 'repo'\n"
+            "• Fine-Grained PAT (Repository access: 'All repositories'):\n"
+            "  - Administration: Read and write (Repository anlegen)\n"
+            "  - Contents: Read-only oder Read and write (Branches/Refs für Pull Requests lesen)\n"
+            "  - Pull requests: Read and write (Pull Request erstellen)"
+        )
         gh_token_row = _gh_row("Access Token:", self.github_token_input)
         self.github_test_btn = QPushButton("Verbindung testen")
         self.github_test_btn.setObjectName("toolButton")
@@ -2343,6 +2353,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "GitHub", "Bitte ein GitHub Personal Access Token eintragen.")
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
+        contents_missing = False
         try:
             client = GitHubClient(url, token, timeout=10)
             user = client.current_user() or {}
@@ -2350,6 +2361,7 @@ class MainWindow(QMainWindow):
             user_name = user.get("name") or user_login
             msg = f"✔ Erfolgreich angemeldet als {user_name} (@{user_login})."
             owner = self.github_owner_input.text().strip()
+            probe_owner = ""
             if owner:
                 if owner.lower() == user_login.lower() or (user.get("name") and owner.lower() == user.get("name", "").lower()):
                     msg += f"\n✔ Verwende persönlichen Account '@{user_login}'."
@@ -2358,18 +2370,39 @@ class MainWindow(QMainWindow):
                 else:
                     try:
                         org_info = client._request("GET", f"/orgs/{client._enc(owner)}")
-                        msg += f"\n✔ Organisation '{org_info.get('login', owner)}' gefunden und zugänglich."
+                        probe_owner = org_info.get("login", owner)
+                        msg += f"\n✔ Organisation '{probe_owner}' gefunden und zugänglich."
                     except GitHubError as org_err:
                         msg += f"\n⚠️ Organisation '{owner}' konnte nicht verifiziert werden: {org_err}"
             else:
                 msg += f"\n✔ Repositories werden unter deinem persönlichen Account '@{user_login}' angelegt."
+
+            if token.startswith("github_pat_"):
+                contents_ok = client.probe_contents_read_access(probe_owner)
+                if contents_ok is False:
+                    contents_missing = True
+                    msg += (
+                        "\n⚠️ Fine-Grained PAT: Keine Leseberechtigung für Repository-Contents erkannt.\n"
+                        "Für automatische Pull Requests wird unter Repository permissions "
+                        "'Contents: Read-only' (oder 'Read and write') sowie 'Pull requests: Read and write' benötigt."
+                    )
+                elif contents_ok is True:
+                    msg += "\n✔ Fine-Grained PAT: 'Contents'-Lesezugriff vorhanden."
+                else:
+                    msg += (
+                        "\nℹ️ Fine-Grained PAT erkannt – bitte sicherstellen, dass 'Administration: Read and write', "
+                        "'Contents: Read-only' (oder 'Read and write') und 'Pull requests: Read and write' aktiv sind."
+                    )
         except GitHubError as e:
             QApplication.restoreOverrideCursor()
             QMessageBox.critical(self, "GitHub-Verbindung fehlgeschlagen", str(e))
             return
         QApplication.restoreOverrideCursor()
         self._save_github_settings()
-        QMessageBox.information(self, "GitHub-Verbindung", msg)
+        if contents_missing:
+            QMessageBox.warning(self, "GitHub-Verbindung", msg)
+        else:
+            QMessageBox.information(self, "GitHub-Verbindung", msg)
 
     # ── Dateimanager & Launcher ─────────────────────────────────────────────
 

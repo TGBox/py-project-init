@@ -258,6 +258,26 @@ class TestGitHubIntegration(unittest.TestCase):
         self.assertEqual(len(problems_403), 1)
         self.assertIn("403", problems_403[0])
 
+    def test_pull_request_422_aborts_immediately_when_contents_permission_missing(self):
+        base_fake, calls = _make_fake_client(self.server)
+        sleeps: list[float] = []
+        self.manager._sleep = sleeps.append
+
+        class MissingContentsClient(base_fake):
+            def create_pull_request(self, owner, repo, source, target, title, body=""):
+                calls["pull_requests"].append((owner, repo, source, target))
+                raise GitHubError("HTTP 422: Validation Failed (not all refs are readable)", 422)
+
+            def has_contents_read_access(self, owner, repo):
+                return False
+
+        _target, problems = self._generate(MissingContentsClient, self._context())
+        self.assertEqual(len(calls["pull_requests"]), 1)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("Contents", problems[0])
+        self.assertIn("Fine-Grained PAT", problems[0])
+
 
 
 class TestGitHubClient(unittest.TestCase):
@@ -337,6 +357,71 @@ class TestGitHubClient(unittest.TestCase):
             self.assertIn("name already exists", str(ctx.exception))
         finally:
             server.shutdown()
+            server.server_close()
+
+    def test_contents_read_access_and_probe(self):
+        import json
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        user_repos_payload: list[dict] = []
+        org_repos_payload: list[dict] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path == "/repos/octocat/ok-repo/branches?per_page=1":
+                    self._send(200, [{"name": "main"}])
+                elif self.path == "/repos/octocat/no-contents/branches?per_page=1":
+                    self._send(403, {"message": "Resource not accessible by personal access token"})
+                elif self.path == "/repos/octocat/missing/branches?per_page=1":
+                    self._send(404, {"message": "Not Found"})
+                elif self.path == "/repos/my-org/org-priv/branches?per_page=1":
+                    self._send(200, [{"name": "main"}])
+                elif self.path == "/user/repos?visibility=private&affiliation=owner&sort=updated&per_page=1":
+                    self._send(200, user_repos_payload)
+                elif self.path == "/orgs/my-org/repos?type=private&sort=updated&per_page=1":
+                    self._send(200, org_repos_payload)
+                else:
+                    self._send(404, {})
+
+            def _send(self, code, payload):
+                raw = json.dumps(payload).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            client = GitHubClient(f"http://127.0.0.1:{server.server_port}", "github_pat_test")
+            client.api_url = f"http://127.0.0.1:{server.server_port}"
+
+            self.assertIs(client.has_contents_read_access("octocat", "ok-repo"), True)
+            self.assertIs(client.has_contents_read_access("octocat", "no-contents"), False)
+            self.assertIsNone(client.has_contents_read_access("octocat", "missing"))
+
+            user_repos_payload[:] = [{"name": "no-contents", "private": True, "owner": {"login": "octocat"}}]
+            self.assertIs(client.probe_contents_read_access(), False)
+
+            user_repos_payload[:] = [{"name": "ok-repo", "private": True, "owner": {"login": "octocat"}}]
+            self.assertIs(client.probe_contents_read_access(), True)
+
+            user_repos_payload[:] = []
+            self.assertIsNone(client.probe_contents_read_access())
+
+            user_repos_payload[:] = [{"name": "ok-repo", "private": False, "owner": {"login": "octocat"}}]
+            self.assertIsNone(client.probe_contents_read_access())
+
+            org_repos_payload[:] = [{"name": "org-priv", "private": True, "owner": {"login": "my-org"}}]
+            self.assertIs(client.probe_contents_read_access("my-org"), True)
+        finally:
+            server.shutdown()
+            server.server_close()
 
     def test_token_loading_fallbacks(self):
         old_gh = os.environ.get("GITHUB_TOKEN")
