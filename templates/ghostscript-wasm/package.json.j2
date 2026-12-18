@@ -1,0 +1,68 @@
+{% set runtime = wasm_runtime | default('wghostscript') %}
+{% set ui = ui_framework | default('vanilla') %}
+{% set pkg_deps = {} %}
+{% if runtime == 'wghostscript' %}
+{% set _ = pkg_deps.update({'@wasmedia/wghostscript': '^0.2.0'}) %}
+{% elif runtime == 'bentopdf' %}
+{% set _ = pkg_deps.update({'@bentopdf/gs-wasm': '^0.1.1'}) %}
+{% endif %}
+{% if ui == 'react' %}
+{% set _ = pkg_deps.update({'react': '^19.0.0', 'react-dom': '^19.0.0'}) %}
+{% endif %}
+{% set pkg_dev_deps = {
+  '@eslint/js': '^9.15.0',
+  'eslint': '^9.15.0',
+  'globals': '^15.12.0',
+  'jsdom': '^26.0.0',
+  'prettier': '^3.4.0',
+  'typescript': '^5.7.2',
+  'typescript-eslint': '^8.15.0',
+  'vite': '^6.0.0',
+  'vitest': '^3.0.0'
+} %}
+{% if ui == 'react' %}
+{% set _ = pkg_dev_deps.update({
+  '@testing-library/react': '^16.1.0',
+  '@types/react': '^19.0.0',
+  '@types/react-dom': '^19.0.0',
+  '@vitejs/plugin-react': '^4.3.4'
+}) %}
+{% endif %}
+{% set scripts = {
+  'dev': 'vite',
+  'build': 'tsc --noEmit && vite build',
+  'preview': 'vite preview',
+  'typecheck': 'tsc --noEmit',
+  'test': 'vitest run',
+  'lint': 'eslint .',
+  'format': 'prettier --write .'
+} %}
+{% if custom_scripts %}{% set _ = scripts.update(custom_scripts) %}{% endif %}
+{
+  "name": "{{ project_slug | replace('_', '-') }}",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "{{ description or 'Clientseitige PDF- und PostScript-Verarbeitung mit Ghostscript WebAssembly' }}",
+{% if author %}
+  "author": "{{ author }}{% if author_email %} <{{ author_email }}>{% endif %}",
+{% endif %}
+{% if license %}
+  "license": "{{ license }}",
+{% endif %}
+  "scripts": {
+{% for s_name, s_cmd in scripts.items() %}
+    "{{ s_name }}": "{{ s_cmd }}"{{ "," if not loop.last else "" }}
+{% endfor %}
+  },
+  "dependencies": {
+{% for dep_name, dep_ver in pkg_deps.items() %}
+    "{{ dep_name }}": "{{ dep_ver }}"{{ "," if not loop.last else "" }}
+{% endfor %}
+  },
+  "devDependencies": {
+{% for dev_name, dev_ver in pkg_dev_deps.items() %}
+    "{{ dev_name }}": "{{ dev_ver }}"{{ "," if not loop.last else "" }}
+{% endfor %}
+  }
+}

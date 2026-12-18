@@ -1,0 +1,329 @@
+{% set runtime = wasm_runtime | default('wghostscript') %}
+import { GhostscriptClient } from './ghostscript/client';
+import { clampDpi, formatBytes } from './ghostscript/commands';
+import type {
+  GhostscriptJobResult,
+  GhostscriptOperation,
+  PdfPreset,
+} from './ghostscript/types';
+
+const RUNTIME_LABELS: Record<string, string> = {
+  wghostscript: '@wasmedia/wghostscript',
+  bentopdf: '@bentopdf/gs-wasm',
+  local_wasm: 'Lokales WASM-Bundle',
+};
+
+const OPERATION_LABELS: Record<GhostscriptOperation, string> = {
+  compress: 'PDF komprimieren',
+  'render-png': 'PDF → PNG rendern',
+  'extract-text': 'Text extrahieren',
+  pdfa: 'PDF/A-2b konvertieren',
+  'ps-to-pdf': 'PostScript → PDF',
+  custom: 'Eigene CLI-Argumente',
+};
+
+async function toggleFullscreenMode(): Promise<void> {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen?.();
+    } else {
+      await document.exitFullscreen?.();
+    }
+  } catch {
+    // Ignore browser restrictions if fullscreen request is rejected
+  }
+}
+
+function triggerDownload(url: string, fileName: string): void {
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+}
+
+/**
+ * Mounts the Ghostscript WebAssembly UI into the given root element and returns a cleanup function.
+ */
+export function mountApp(
+  root: HTMLElement,
+  clientFactory: () => GhostscriptClient = () => new GhostscriptClient(),
+): () => void {
+  const client = clientFactory();
+  let selectedFile: File | null = null;
+  let activeObjectUrls: string[] = [];
+
+  const revokeObjectUrls = (): void => {
+    for (const url of activeObjectUrls) {
+      URL.revokeObjectURL(url);
+    }
+    activeObjectUrls = [];
+  };
+
+  root.innerHTML = `
+    <div class="app-shell">
+      <header class="app-header">
+        <div>
+          <h1>{{ project_name }}</h1>
+          <p class="subtitle">{{ description or 'Clientseitige PDF- & PostScript-Verarbeitung mit Ghostscript WebAssembly' }}</p>
+        </div>
+        <div class="header-actions">
+          <span class="runtime-badge">${RUNTIME_LABELS['{{ runtime }}'] ?? 'Ghostscript WASM'}</span>
+          <button type="button" id="fullscreen-btn" class="btn-secondary" title="Vollbildmodus umschalten (F11)">
+            ⛶ Vollbildmodus
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace-grid">
+        <section class="panel" aria-label="Eingabe und Parameter">
+          <h2>1. Dokument &amp; Aktion wählen</h2>
+
+          <label class="dropzone" id="dropzone" tabindex="0">
+            <input type="file" id="file-input" accept=".pdf,.ps,.eps,application/pdf,application/postscript" />
+            <div><strong>PDF- oder PostScript-Datei hier ablegen</strong> oder klicken zum Auswählen</div>
+            <div class="file-meta" id="file-meta">Noch keine Datei ausgewählt</div>
+          </label>
+
+          <div class="field-group">
+            <label for="operation-select">Operation</label>
+            <select id="operation-select">
+              ${(Object.keys(OPERATION_LABELS) as GhostscriptOperation[])
+                .map((op) => `<option value="${op}">${OPERATION_LABELS[op]}</option>`)
+                .join('')}
+            </select>
+          </div>
+
+          <div class="field-group" id="preset-group">
+            <label for="preset-select">Qualitäts-Preset (-dPDFSETTINGS)</label>
+            <select id="preset-select">
+              <option value="ebook" selected>ebook (150 DPI, ausgewogen)</option>
+              <option value="screen">screen (72 DPI, kleinste Datei)</option>
+              <option value="printer">printer (300 DPI, druckfertig)</option>
+              <option value="prepress">prepress (300 DPI, Farbpräzision)</option>
+              <option value="default">default (Ghostscript-Standard)</option>
+            </select>
+          </div>
+
+          <div class="field-group" id="dpi-group" hidden>
+            <label for="dpi-input">Auflösung (DPI, 36–600)</label>
+            <input type="number" id="dpi-input" min="36" max="600" value="150" />
+          </div>
+
+          <div class="field-group" id="custom-args-group" hidden>
+            <label for="custom-args-input">Ghostscript CLI-Argumente</label>
+            <input type="text" id="custom-args-input" placeholder="-sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -o out.pdf {input}" />
+          </div>
+
+          <button type="button" id="run-btn" class="btn-primary" disabled>
+            ▶ Mit Ghostscript WASM verarbeiten
+          </button>
+        </section>
+
+        <section class="panel" aria-label="Ergebnisse">
+          <h2>2. Ergebnisse &amp; Ausgabe</h2>
+          <div class="status-banner" id="status-banner" role="status">
+            Bereit. Alle Dateien werden lokal im Web Worker verarbeitet (kein Server-Upload).
+          </div>
+          <div id="results-container">
+            <p class="empty-hint">Wähle eine Datei und starte die Verarbeitung, um Ausgabedateien oder Vorschauen zu sehen.</p>
+          </div>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        Ghostscript WebAssembly läuft lokal im Browser-Worker. Taste F11 wechselt zwischen Fenster- und Vollbildmodus.
+      </footer>
+    </div>
+  `;
+
+  const fullscreenBtn = root.querySelector<HTMLButtonElement>('#fullscreen-btn')!;
+  const dropzone = root.querySelector<HTMLLabelElement>('#dropzone')!;
+  const fileInput = root.querySelector<HTMLInputElement>('#file-input')!;
+  const fileMeta = root.querySelector<HTMLDivElement>('#file-meta')!;
+  const operationSelect = root.querySelector<HTMLSelectElement>('#operation-select')!;
+  const presetGroup = root.querySelector<HTMLDivElement>('#preset-group')!;
+  const presetSelect = root.querySelector<HTMLSelectElement>('#preset-select')!;
+  const dpiGroup = root.querySelector<HTMLDivElement>('#dpi-group')!;
+  const dpiInput = root.querySelector<HTMLInputElement>('#dpi-input')!;
+  const customArgsGroup = root.querySelector<HTMLDivElement>('#custom-args-group')!;
+  const customArgsInput = root.querySelector<HTMLInputElement>('#custom-args-input')!;
+  const runBtn = root.querySelector<HTMLButtonElement>('#run-btn')!;
+  const statusBanner = root.querySelector<HTMLDivElement>('#status-banner')!;
+  const resultsContainer = root.querySelector<HTMLDivElement>('#results-container')!;
+
+  const syncFullscreenLabel = (): void => {
+    const isFs = Boolean(document.fullscreenElement);
+    fullscreenBtn.textContent = isFs ? '🗗 Fenstermodus' : '⛶ Vollbildmodus';
+  };
+
+  const syncOptionVisibility = (): void => {
+    const op = operationSelect.value as GhostscriptOperation;
+    presetGroup.hidden = op !== 'compress';
+    dpiGroup.hidden = op !== 'render-png';
+    customArgsGroup.hidden = op !== 'custom';
+  };
+
+  const setFile = (file: File | null): void => {
+    selectedFile = file;
+    if (file) {
+      fileMeta.textContent = `${file.name} (${formatBytes(file.size)})`;
+      runBtn.disabled = false;
+    } else {
+      fileMeta.textContent = 'Noch keine Datei ausgewählt';
+      runBtn.disabled = true;
+    }
+  };
+
+  const renderResult = (result: GhostscriptJobResult, inputSize: number): void => {
+    revokeObjectUrls();
+    resultsContainer.innerHTML = '';
+
+    if (result.extractedText !== undefined) {
+      const pre = document.createElement('pre');
+      pre.className = 'text-preview';
+      pre.textContent = result.extractedText || '(Kein extrahierbarer Text gefunden)';
+      resultsContainer.appendChild(pre);
+    }
+
+    if (result.outputFiles.length > 0) {
+      const list = document.createElement('div');
+      list.className = 'output-list';
+      const imagePreviews: { name: string; url: string }[] = [];
+
+      for (const file of result.outputFiles) {
+        const blob = new Blob([new Uint8Array(file.data)], { type: file.mimeType });
+        const url = URL.createObjectURL(blob);
+        activeObjectUrls.push(url);
+
+        if (file.mimeType.startsWith('image/')) {
+          imagePreviews.push({ name: file.name, url });
+        }
+
+        const card = document.createElement('div');
+        card.className = 'output-card';
+
+        const info = document.createElement('div');
+        const ratio =
+          file.mimeType === 'application/pdf' && inputSize > 0
+            ? ` (Vorher: ${formatBytes(inputSize)})`
+            : '';
+        info.innerHTML = `<strong>${file.name}</strong><br><span class="subtitle">${formatBytes(file.data.byteLength)}${ratio}</span>`;
+
+        const downloadBtn = document.createElement('button');
+        downloadBtn.type = 'button';
+        downloadBtn.className = 'btn-secondary';
+        downloadBtn.textContent = '⬇ Herunterladen';
+        downloadBtn.addEventListener('click', () => triggerDownload(url, file.name));
+
+        card.append(info, downloadBtn);
+        list.appendChild(card);
+      }
+
+      resultsContainer.appendChild(list);
+
+      if (imagePreviews.length > 0) {
+        const grid = document.createElement('div');
+        grid.className = 'preview-grid';
+        for (const imgInfo of imagePreviews) {
+          const item = document.createElement('div');
+          item.className = 'preview-card';
+          const img = document.createElement('img');
+          img.src = imgInfo.url;
+          img.alt = imgInfo.name;
+          const cap = document.createElement('small');
+          cap.textContent = imgInfo.name;
+          item.append(img, cap);
+          grid.appendChild(item);
+        }
+        resultsContainer.appendChild(grid);
+      }
+    }
+  };
+
+  const handleRun = async (): Promise<void> => {
+    if (!selectedFile) return;
+    runBtn.disabled = true;
+    statusBanner.className = 'status-banner';
+    statusBanner.textContent = 'Verarbeitung läuft im Ghostscript-Web-Worker...';
+
+    try {
+      const buffer = await selectedFile.arrayBuffer();
+      const op = operationSelect.value as GhostscriptOperation;
+      const result = await client.runJob({
+        id: `job-${Date.now()}`,
+        operation: op,
+        fileName: selectedFile.name,
+        inputBytes: new Uint8Array(buffer),
+        preset: presetSelect.value as PdfPreset,
+        dpi: clampDpi(Number(dpiInput.value)),
+        customArgs: customArgsInput.value,
+      });
+
+      if (result.exitCode !== 0) {
+        statusBanner.className = 'status-banner is-error';
+        statusBanner.textContent = `Ghostscript meldete Exit-Code ${result.exitCode}: ${result.stderr || 'Unbekannter Fehler'}`;
+      } else {
+        statusBanner.className = 'status-banner is-success';
+        statusBanner.textContent = `Fertig in ${result.durationMs} ms (${result.outputFiles.length} Ausgabedatei(en)).`;
+      }
+      renderResult(result, selectedFile.size);
+    } catch (err) {
+      statusBanner.className = 'status-banner is-error';
+      statusBanner.textContent =
+        err instanceof Error ? `Fehler: ${err.message}` : 'Unbekannter Verarbeitungsfehler.';
+    } finally {
+      runBtn.disabled = !selectedFile;
+    }
+  };
+
+  const onFullscreenClick = (): void => {
+    void toggleFullscreenMode();
+  };
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'F11') {
+      event.preventDefault();
+      void toggleFullscreenMode();
+    }
+  };
+  const onFileChange = (): void => {
+    setFile(fileInput.files?.[0] ?? null);
+  };
+  const onDragOver = (event: DragEvent): void => {
+    event.preventDefault();
+    dropzone.classList.add('is-dragover');
+  };
+  const onDragLeave = (): void => {
+    dropzone.classList.remove('is-dragover');
+  };
+  const onDrop = (event: DragEvent): void => {
+    event.preventDefault();
+    dropzone.classList.remove('is-dragover');
+    const dropped = event.dataTransfer?.files?.[0] ?? null;
+    if (dropped) {
+      setFile(dropped);
+    }
+  };
+
+  fullscreenBtn.addEventListener('click', onFullscreenClick);
+  document.addEventListener('fullscreenchange', syncFullscreenLabel);
+  window.addEventListener('keydown', onKeyDown);
+  operationSelect.addEventListener('change', syncOptionVisibility);
+  fileInput.addEventListener('change', onFileChange);
+  dropzone.addEventListener('dragover', onDragOver);
+  dropzone.addEventListener('dragleave', onDragLeave);
+  dropzone.addEventListener('drop', onDrop);
+  runBtn.addEventListener('click', () => {
+    void handleRun();
+  });
+
+  syncOptionVisibility();
+  syncFullscreenLabel();
+
+  return () => {
+    fullscreenBtn.removeEventListener('click', onFullscreenClick);
+    document.removeEventListener('fullscreenchange', syncFullscreenLabel);
+    window.removeEventListener('keydown', onKeyDown);
+    revokeObjectUrls();
+    client.terminate();
+  };
+}

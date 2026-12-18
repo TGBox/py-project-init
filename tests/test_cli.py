@@ -22,6 +22,7 @@ class TestCLI(unittest.TestCase):
         self.assertIn("rust-cli", output)
         self.assertIn("cpp-juce-vst", output)
         self.assertIn("rust-game", output)
+        self.assertIn("ghostscript-wasm", output)
         self.assertIn("android-app", output)
 
     def test_generate_default_empty_project_via_cli(self):
@@ -124,6 +125,25 @@ class TestCLI(unittest.TestCase):
             output = out.getvalue()
             self.assertIn("CMakeLists.txt", output)
             self.assertIn("source/PluginProcessor.cpp", output)
+
+    def test_preview_ghostscript_wasm_via_cli(self):
+        """Verifies --preview with -t ghostscript-wasm outputs Vite, Worker, and TypeScript files."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = run_cli([
+                    "gs-pdf-app",
+                    "-t", "ghostscript-wasm",
+                    "-p", temp_dir,
+                    "--preview"
+                ])
+            self.assertEqual(code, 0)
+            target = Path(temp_dir) / "gs-pdf-app"
+            self.assertFalse(target.exists())
+            output = out.getvalue()
+            self.assertIn("vite.config.ts", output)
+            self.assertIn("src/ghostscript/worker.ts", output)
+            self.assertIn("src/ui.ts", output)
 
     def test_preview_android_app_via_cli(self):
         """Verifies --preview with -t android-app outputs Gradle KTS and Kotlin files."""

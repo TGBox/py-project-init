@@ -91,6 +91,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 | **Python TUI** | Python (Textual & Rich) | `uv init` + `uv venv` Pipeline, Terminal-UI mit Textual/Rich, responsive Layouts, Widgets, Theme-Toggle, optionale GitHub Actions CI |
 | **Web Frontend** | Web (Vite / TypeScript) | Schneller Vite-Stack, Multi-Framework (**React 19**, **Vue 3**, **Svelte 5**), Vitest Unit-Tests, optionale GitHub Actions CI & Nginx Multi-Stage Dockerfile |
 | **Web Fullstack** | Python + Web (FastAPI & Vite) | Sauberes Monorepo mit FastAPI Backend (`api/`) und modernem Vite React Frontend (`frontend/`), Vitest & Pytest, Docker Compose Setup |
+| **Ghostscript WebAssembly** | TypeScript (Vite / WASM / Web Worker) | Clientseitige PDF- & PostScript-Verarbeitung im Web Worker (`@wasmedia/wghostscript`, `@bentopdf/gs-wasm` oder lokales `gs.wasm`), **Vanilla TS** oder **React 19**, Vollbildmodus (`F11`), Vitest, optionale COOP/COEP-Header, CI & Nginx-Dockerfile |
 | **Rust CLI** | Rust (Cargo) | Projektstruktur mit Cargo.toml, Tests, optionaler GitHub Actions Workflow |
 | **Rust GUI** | Rust (Desktop GUI) | Auswahl des GUI-Frameworks (**egui / eframe**, **Iced**, **Tauri**, **Slint**, **GTK4**) mit detaillierten Tooltips |
 | **Rust Game** | Rust (Bevy / Macroquad / ggez) | Auswahl zwischen **Bevy Engine**, **Macroquad** und **ggez**, entkoppelte Spiellogik (`src/game.rs`), Asset-Ordner (`assets/audio`, `assets/fonts`, `assets/sprites`), Fenster- & Vollbildmodus (`F11`), VS Code & GitHub Actions CI |

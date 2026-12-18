@@ -64,7 +64,15 @@ rules:
     description: "Komponenten-Architektur, responsive Layouts, semantisches HTML, Barrierefreiheit (a11y) und reaktives State-Management mit Vite."
     file: "rules/web_frontend_standards.md"
     languages: ["TypeScript", "JavaScript"]
-    templates: ["web-frontend", "web-fullstack"]
+    templates: ["web-frontend", "web-fullstack", "ghostscript-wasm"]
+    default: true
+
+  - id: "ghostscript_wasm_standards"
+    name: "Ghostscript WebAssembly & Worker Richtlinien"
+    description: "Web-Worker-Isolation, Emscripten-MEMFS-Bereinigung, Transferable-Buffer, Vite-WASM-Bundling, Vollbildmodus und AGPL-3.0-Compliance."
+    file: "rules/ghostscript_wasm_standards.md"
+    languages: ["TypeScript", "JavaScript"]
+    templates: ["ghostscript-wasm"]
     default: true
 
   - id: "vscode_extension_guidelines"

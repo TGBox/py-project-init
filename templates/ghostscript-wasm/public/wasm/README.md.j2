@@ -1,0 +1,24 @@
+# Lokale Ghostscript WebAssembly Assets
+
+Dieses Verzeichnis erwartet dein selbst kompiliertes Ghostscript-Emscripten-Bundle für den Browser-Betrieb:
+
+- `public/wasm/gs.js` (ES-Modul-Factory, mit `-sMODULARIZE=1 -sEXPORT_ES6=1`)
+- `public/wasm/gs.wasm` (kompiliertes Ghostscript-WebAssembly-Binary)
+
+## Empfohlene Emscripten-Linker-Flags
+
+Stelle sicher, dass beim Linken von Ghostscript mindestens folgende Emscripten-Optionen aktiviert sind:
+
+```bash
+emcc ... \
+  -sMODULARIZE=1 \
+  -sEXPORT_ES6=1 \
+  -sALLOW_MEMORY_GROWTH=1 \
+  -sEXPORTED_RUNTIME_METHODS='["FS","callMain"]' \
+  -o public/wasm/gs.js
+```
+
+## Hinweis zu großen Binärdateien
+
+Da `gs.wasm` meist 10–18 MB groß ist, empfiehlt sich bei Versionierung im Repository die Nutzung von **Git LFS** (`git lfs track "public/wasm/*.wasm"`).
+
