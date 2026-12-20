@@ -1,0 +1,375 @@
+{% set runtime = wasm_runtime | default('wghostscript') %}
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { GhostscriptClient } from './ghostscript/client';
+import { clampDpi, formatBytes } from './ghostscript/commands';
+import type {
+  GhostscriptJobResult,
+  GhostscriptOperation,
+  PdfPreset,
+} from './ghostscript/types';
+
+const RUNTIME_LABELS: Record<string, string> = {
+  wghostscript: '@wasmedia/wghostscript',
+  bentopdf: '@bentopdf/gs-wasm',
+  local_wasm: 'Lokales WASM-Bundle',
+};
+
+const OPERATION_LABELS: Record<GhostscriptOperation, string> = {
+  compress: 'PDF komprimieren',
+  'render-png': 'PDF → PNG rendern',
+  'extract-text': 'Text extrahieren',
+  pdfa: 'PDF/A-2b konvertieren',
+  'ps-to-pdf': 'PostScript → PDF',
+  custom: 'Eigene CLI-Argumente',
+};
+
+export interface AppProps {
+  clientFactory?: () => GhostscriptClient;
+}
+
+interface OutputEntry {
+  name: string;
+  mimeType: string;
+  size: number;
+  url: string;
+}
+
+export default function App({ clientFactory }: AppProps) {
+  const client = useMemo(
+    () => (clientFactory ? clientFactory() : new GhostscriptClient()),
+    [clientFactory],
+  );
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [operation, setOperation] = useState<GhostscriptOperation>('compress');
+  const [preset, setPreset] = useState<PdfPreset>('ebook');
+  const [dpi, setDpi] = useState<number>(150);
+  const [customArgs, setCustomArgs] = useState<string>('');
+  const [isRunning, setIsRunning] = useState(false);
+  const [statusTone, setStatusTone] = useState<'idle' | 'success' | 'error'>('idle');
+  const [statusText, setStatusText] = useState(
+    'Bereit. Alle Dateien werden lokal im Web Worker verarbeitet (kein Server-Upload).',
+  );
+  const [result, setResult] = useState<GhostscriptJobResult | null>(null);
+  const [outputEntries, setOutputEntries] = useState<OutputEntry[]>([]);
+
+  useEffect(() => {
+    const toggleFullscreen = async (): Promise<void> => {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen?.();
+        } else {
+          await document.exitFullscreen?.();
+        }
+      } catch {
+        // Ignore browser fullscreen restrictions
+      }
+    };
+
+    const onFullscreenChange = (): void => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'F11') {
+        event.preventDefault();
+        void toggleFullscreen();
+      }
+    };
+
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('keydown', onKeyDown);
+      client.terminate();
+    };
+  }, [client]);
+
+  useEffect(() => {
+    return () => {
+      for (const entry of outputEntries) {
+        URL.revokeObjectURL(entry.url);
+      }
+    };
+  }, [outputEntries]);
+
+  const handleToggleFullscreen = async (): Promise<void> => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.();
+      } else {
+        await document.exitFullscreen?.();
+      }
+    } catch {
+      // Ignore browser fullscreen restrictions
+    }
+  };
+
+  const handleRun = async (): Promise<void> => {
+    if (!selectedFile) return;
+    setIsRunning(true);
+    setStatusTone('idle');
+    setStatusText('Verarbeitung läuft im Ghostscript-Web-Worker...');
+
+    try {
+      const buffer = await selectedFile.arrayBuffer();
+      const jobResult = await client.runJob({
+        id: `job-${Date.now()}`,
+        operation,
+        fileName: selectedFile.name,
+        inputBytes: new Uint8Array(buffer),
+        preset,
+        dpi: clampDpi(dpi),
+        customArgs,
+      });
+
+      const entries: OutputEntry[] = jobResult.outputFiles.map((file) => {
+        const blob = new Blob([new Uint8Array(file.data)], {
+          type: file.mimeType,
+        });
+        return {
+          name: file.name,
+          mimeType: file.mimeType,
+          size: file.data.byteLength,
+          url: URL.createObjectURL(blob),
+        };
+      });
+
+      setOutputEntries(entries);
+      setResult(jobResult);
+
+      if (jobResult.exitCode !== 0) {
+        setStatusTone('error');
+        setStatusText(
+          `Ghostscript meldete Exit-Code ${jobResult.exitCode}: ${jobResult.stderr || 'Unbekannter Fehler'}`,
+        );
+      } else {
+        setStatusTone('success');
+        setStatusText(
+          `Fertig in ${jobResult.durationMs} ms (${jobResult.outputFiles.length} Ausgabedatei(en)).`,
+        );
+      }
+    } catch (err) {
+      setStatusTone('error');
+      setStatusText(
+        err instanceof Error
+          ? `Fehler: ${err.message}`
+          : 'Unbekannter Verarbeitungsfehler.',
+      );
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  const statusClass =
+    statusTone === 'error'
+      ? 'status-banner is-error'
+      : statusTone === 'success'
+        ? 'status-banner is-success'
+        : 'status-banner';
+
+  const imageEntries = outputEntries.filter((entry) =>
+    entry.mimeType.startsWith('image/'),
+  );
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div>
+          <h1>{{ project_name }}</h1>
+          <p className="subtitle">
+            {{ description or 'Clientseitige PDF- & PostScript-Verarbeitung mit Ghostscript WebAssembly' }}
+          </p>
+        </div>
+        <div className="header-actions">
+          <span className="runtime-badge">
+            {RUNTIME_LABELS['{{ runtime }}'] ?? 'Ghostscript WASM'}
+          </span>
+          <button
+            type="button"
+            className="btn-secondary"
+            title="Vollbildmodus umschalten (F11)"
+            onClick={() => void handleToggleFullscreen()}
+          >
+            {isFullscreen ? '🗗 Fenstermodus' : '⛶ Vollbildmodus'}
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace-grid">
+        <section className="panel" aria-label="Eingabe und Parameter">
+          <h2>1. Dokument &amp; Aktion wählen</h2>
+
+          <label
+            className={isDragOver ? 'dropzone is-dragover' : 'dropzone'}
+            tabIndex={0}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragOver(true);
+            }}
+            onDragLeave={() => setIsDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragOver(false);
+              const file = e.dataTransfer?.files?.[0] ?? null;
+              if (file) setSelectedFile(file);
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.ps,.eps,application/pdf,application/postscript"
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+            />
+            <div>
+              <strong>PDF- oder PostScript-Datei hier ablegen</strong> oder klicken
+              zum Auswählen
+            </div>
+            <div className="file-meta">
+              {selectedFile
+                ? `${selectedFile.name} (${formatBytes(selectedFile.size)})`
+                : 'Noch keine Datei ausgewählt'}
+            </div>
+          </label>
+
+          <div className="field-group">
+            <label htmlFor="operation-select">Operation</label>
+            <select
+              id="operation-select"
+              value={operation}
+              onChange={(e) => setOperation(e.target.value as GhostscriptOperation)}
+            >
+              {(Object.keys(OPERATION_LABELS) as GhostscriptOperation[]).map((op) => (
+                <option key={op} value={op}>
+                  {OPERATION_LABELS[op]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {operation === 'compress' && (
+            <div className="field-group">
+              <label htmlFor="preset-select">
+                Qualitäts-Preset (-dPDFSETTINGS)
+              </label>
+              <select
+                id="preset-select"
+                value={preset}
+                onChange={(e) => setPreset(e.target.value as PdfPreset)}
+              >
+                <option value="ebook">ebook (150 DPI, ausgewogen)</option>
+                <option value="screen">screen (72 DPI, kleinste Datei)</option>
+                <option value="printer">printer (300 DPI, druckfertig)</option>
+                <option value="prepress">prepress (300 DPI, Farbpräzision)</option>
+                <option value="default">default (Ghostscript-Standard)</option>
+              </select>
+            </div>
+          )}
+
+          {operation === 'render-png' && (
+            <div className="field-group">
+              <label htmlFor="dpi-input">Auflösung (DPI, 36–600)</label>
+              <input
+                id="dpi-input"
+                type="number"
+                min={36}
+                max={600}
+                value={dpi}
+                onChange={(e) => setDpi(Number(e.target.value))}
+              />
+            </div>
+          )}
+
+          {operation === 'custom' && (
+            <div className="field-group">
+              <label htmlFor="custom-args-input">Ghostscript CLI-Argumente</label>
+              <input
+                id="custom-args-input"
+                type="text"
+                placeholder="-sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -o out.pdf {input}"
+                value={customArgs}
+                onChange={(e) => setCustomArgs(e.target.value)}
+              />
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!selectedFile || isRunning}
+            onClick={() => void handleRun()}
+          >
+            ▶ Mit Ghostscript WASM verarbeiten
+          </button>
+        </section>
+
+        <section className="panel" aria-label="Ergebnisse">
+          <h2>2. Ergebnisse &amp; Ausgabe</h2>
+          <div className={statusClass} role="status">
+            {statusText}
+          </div>
+
+          {!result && (
+            <p className="empty-hint">
+              Wähle eine Datei und starte die Verarbeitung, um Ausgabedateien oder
+              Vorschauen zu sehen.
+            </p>
+          )}
+
+          {result?.extractedText !== undefined && (
+            <pre className="text-preview">
+              {result.extractedText || '(Kein extrahierbarer Text gefunden)'}
+            </pre>
+          )}
+
+          {outputEntries.length > 0 && (
+            <div className="output-list">
+              {outputEntries.map((entry) => (
+                <div key={entry.name} className="output-card">
+                  <div>
+                    <strong>{entry.name}</strong>
+                    <br />
+                    <span className="subtitle">
+                      {formatBytes(entry.size)}
+                      {entry.mimeType === 'application/pdf' && selectedFile
+                        ? ` (Vorher: ${formatBytes(selectedFile.size)})`
+                        : ''}
+                    </span>
+                  </div>
+                  <a
+                    href={entry.url}
+                    download={entry.name}
+                    className="btn-secondary btn-download"
+                  >
+                    ⬇ Herunterladen
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {imageEntries.length > 0 && (
+            <div className="preview-grid">
+              {imageEntries.map((entry) => (
+                <div key={entry.name} className="preview-card">
+                  <img src={entry.url} alt={entry.name} />
+                  <small>{entry.name}</small>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+
+      <footer className="app-footer">
+        Ghostscript WebAssembly läuft lokal im Browser-Worker. Taste F11 wechselt
+        zwischen Fenster- und Vollbildmodus.
+      </footer>
+    </div>
+  );
+}

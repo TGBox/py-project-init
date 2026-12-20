@@ -1444,6 +1444,15 @@ class MainWindow(QMainWindow):
                 "package": "npx @vscode/vsce package",
                 "lint": "eslint src",
             }
+        elif "ghostscript" in t_id or "wasm" in t_id:
+            return {
+                "dev": "vite",
+                "test": "vitest run",
+                "build": "tsc --noEmit && vite build",
+                "typecheck": "tsc --noEmit",
+                "lint": "eslint .",
+                "format": "prettier --write .",
+            }
         elif "node" in t_id or "node" in lang or "typescript" in lang:
             return {
                 "main": "node dist/index.js",
@@ -1543,8 +1552,10 @@ class MainWindow(QMainWindow):
         recommended = self._get_recommended_scripts()
         descriptions = {
             "configure": "CMake konfigurieren",
+            "dev": "Entwicklungsserver starten",
             "main": "App ausführen",
             "test": "Testsuite ausführen",
+            "typecheck": "TypeScript-Typprüfung",
             "build": "Build / Artefakt erstellen",
             "install": "Auf Gerät/Emulator installieren",
             "format": "Code formatieren",
@@ -2530,7 +2541,7 @@ class MainWindow(QMainWindow):
             "<p>Ein modernes Werkzeug zur Initialisierung von Programmierprojekten mit Jinja2-Vorlagen.</p>"
             "<p><b>Funktionen:</b></p>"
             "<ul>"
-            "<li>Unterstützt Python (CLI, FastAPI, GUI, Game, TUI), Rust (CLI, GUI, Game), Node/TypeScript, Web, Go, C# (.NET/Unity), C++ (JUCE VST) und Android (Kotlin & Jetpack Compose)</li>"
+            "<li>Unterstützt Python (CLI, FastAPI, GUI, Game, TUI), Rust (CLI, GUI, Game), Node/TypeScript, Web, Ghostscript WASM, Go, C# (.NET/Unity), C++ (JUCE VST) und Android (Kotlin & Jetpack Compose)</li>"
             "<li>Optimierte Pipeline: uv init → uv venv → git init mit Git-Hooks (SemVer, Conventional Commits)</li>"
             "<li>Modulare Generierung von Coding-Agent-Regeln und Skills (.agents/ & AGENTS.md)</li>"
             "<li>Interaktive Live-Vorschau: Virtuelle Dateistruktur und Syntax-Inhalte vor der Erstellung prüfen</li>"

@@ -1,0 +1,17 @@
+{% set ui = ui_framework | default('vanilla') %}
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ project_name }} – Ghostscript WebAssembly</title>
+  </head>
+  <body>
+    <div id="root"></div>
+{% if ui == 'react' %}
+    <script type="module" src="/src/main.tsx"></script>
+{% else %}
+    <script type="module" src="/src/main.ts"></script>
+{% endif %}
+  </body>
+</html>

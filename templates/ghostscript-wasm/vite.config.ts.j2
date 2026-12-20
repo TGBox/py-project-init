@@ -1,0 +1,46 @@
+{% set runtime = wasm_runtime | default('wghostscript') %}
+{% set ui = ui_framework | default('vanilla') %}
+{% set coop_coep = enable_coop_coep | default(false) %}
+/// <reference types="vitest" />
+import { defineConfig } from 'vite';
+{% if ui == 'react' %}
+import react from '@vitejs/plugin-react';
+{% endif %}
+
+export default defineConfig({
+  plugins: [
+{% if ui == 'react' %}
+    react(),
+{% endif %}
+  ],
+  worker: {
+    format: 'es',
+  },
+{% if runtime == 'wghostscript' %}
+  optimizeDeps: {
+    exclude: ['@wasmedia/wghostscript'],
+  },
+{% elif runtime == 'bentopdf' %}
+  optimizeDeps: {
+    exclude: ['@bentopdf/gs-wasm'],
+  },
+{% endif %}
+{% if coop_coep %}
+  server: {
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    },
+  },
+  preview: {
+    headers: {
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
+    },
+  },
+{% endif %}
+  test: {
+    globals: true,
+    environment: 'jsdom',
+  },
+});

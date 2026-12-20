@@ -36,6 +36,7 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("unity-game", self.manager.templates)
         self.assertIn("vscode-extension", self.manager.templates)
         self.assertIn("cpp-juce-vst", self.manager.templates)
+        self.assertIn("ghostscript-wasm", self.manager.templates)
         self.assertIn("android-app", self.manager.templates)
 
     def test_get_available_hooks(self):
@@ -118,6 +119,17 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("general_guidelines", rust_game_rec["rules"])
         self.assertIn("rust_standards", rust_game_rec["rules"])
         self.assertIn("rust_game_standards", rust_game_rec["rules"])
+
+        # Ghostscript WASM recommendations
+        gs_wasm_rec = self.manager.get_recommended_agent_configs(
+            "ghostscript-wasm", "TypeScript"
+        )
+        self.assertIn("general_guidelines", gs_wasm_rec["rules"])
+        self.assertIn("typescript_standards", gs_wasm_rec["rules"])
+        self.assertIn("web_frontend_standards", gs_wasm_rec["rules"])
+        self.assertIn("ghostscript_wasm_standards", gs_wasm_rec["rules"])
+        self.assertIn("code-review", gs_wasm_rec["skills"])
+        self.assertIn("test-runner", gs_wasm_rec["skills"])
 
         # Android Kotlin recommendations
         android_rec = self.manager.get_recommended_agent_configs("android-app", "Kotlin")
@@ -763,6 +775,119 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("NEEDS_MIDI_OUTPUT TRUE", cmake_midi)
         self.assertIn("set(PLUGIN_FORMATS VST3)", cmake_midi)
 
+    def test_preview_ghostscript_wasm(self):
+        """Verifies template rendering and preview for ghostscript-wasm variants."""
+        import json
+
+        # 1. @wasmedia/wghostscript + Vanilla TS + COOP/COEP + Docker + CI + VS Code + custom scripts
+        ctx_wg = {
+            "project_name": "pdf-studio-wasm",
+            "project_slug": "pdf_studio_wasm",
+            "description": "Lokaler PDF-Kompressor",
+            "author": "Web Dev",
+            "author_email": "web@example.com",
+            "license": "AGPL-3.0",
+            "wasm_runtime": "wghostscript",
+            "ui_framework": "vanilla",
+            "enable_coop_coep": True,
+            "github_actions": True,
+            "docker": True,
+            "vscode": True,
+            "custom_scripts": {"analyze": "vitest --coverage"},
+            "enable_agent_configs": True,
+            "selected_agent_rules": [
+                "general_guidelines",
+                "typescript_standards",
+                "web_frontend_standards",
+                "ghostscript_wasm_standards",
+            ],
+            "selected_agent_skills": ["code-review", "test-runner"],
+        }
+        files_wg = self.manager.preview("ghostscript-wasm", ctx_wg)
+        self.assertIn("package.json", files_wg)
+        self.assertIn("tsconfig.json", files_wg)
+        self.assertIn("vite.config.ts", files_wg)
+        self.assertIn("eslint.config.mjs", files_wg)
+        self.assertIn("src/main.ts", files_wg)
+        self.assertIn("src/ui.ts", files_wg)
+        self.assertNotIn("src/App.tsx", files_wg)
+        self.assertIn("src/ghostscript/worker.ts", files_wg)
+        self.assertIn("src/ghostscript/client.ts", files_wg)
+        self.assertIn("src/ghostscript/commands.ts", files_wg)
+        self.assertIn("tests/App.test.ts", files_wg)
+        self.assertIn("tests/commands.test.ts", files_wg)
+        self.assertIn("tests/client.test.ts", files_wg)
+        self.assertIn("Dockerfile", files_wg)
+        self.assertIn("nginx.conf", files_wg)
+        self.assertIn(".github/workflows/ci.yml", files_wg)
+        self.assertIn(".vscode/tasks.json", files_wg)
+        self.assertNotIn("public/wasm/README.md", files_wg)
+        self.assertIn(".agents/rules/ghostscript_wasm_standards.md", files_wg)
+
+        pkg_wg = json.loads(files_wg["package.json"]["content"])
+        self.assertIn("@wasmedia/wghostscript", pkg_wg["dependencies"])
+        self.assertNotIn("react", pkg_wg["dependencies"])
+        self.assertEqual(pkg_wg["scripts"]["analyze"], "vitest --coverage")
+        self.assertIsInstance(json.loads(files_wg["tsconfig.json"]["content"]), dict)
+        self.assertNotIn("jsx", json.loads(files_wg["tsconfig.json"]["content"])["compilerOptions"])
+
+        self.assertIn("Cross-Origin-Opener-Policy", files_wg["vite.config.ts"]["content"])
+        self.assertIn("Cross-Origin-Embedder-Policy", files_wg["nginx.conf"]["content"])
+        self.assertIn("application/wasm", files_wg["nginx.conf"]["content"])
+        self.assertIn("initWGhostscript", files_wg["src/ghostscript/worker.ts"]["content"])
+        self.assertIn("requestFullscreen", files_wg["src/ui.ts"]["content"])
+        self._assert_markdownlint_compliant(files_wg["README.md"]["content"])
+
+        # 2. @bentopdf/gs-wasm + React 19 + no Docker + no COOP/COEP
+        ctx_bp = {
+            "project_name": "bento-pdf-tools",
+            "project_slug": "bento_pdf_tools",
+            "wasm_runtime": "bentopdf",
+            "ui_framework": "react",
+            "enable_coop_coep": False,
+            "github_actions": False,
+            "docker": False,
+            "vscode": False,
+        }
+        files_bp = self.manager.preview("ghostscript-wasm", ctx_bp)
+        self.assertIn("src/App.tsx", files_bp)
+        self.assertIn("src/main.tsx", files_bp)
+        self.assertIn("tests/App.test.tsx", files_bp)
+        self.assertNotIn("src/ui.ts", files_bp)
+        self.assertNotIn("Dockerfile", files_bp)
+        self.assertNotIn("nginx.conf", files_bp)
+        self.assertNotIn(".github/workflows/ci.yml", files_bp)
+        self.assertNotIn(".vscode/tasks.json", files_bp)
+
+        pkg_bp = json.loads(files_bp["package.json"]["content"])
+        self.assertIn("@bentopdf/gs-wasm", pkg_bp["dependencies"])
+        self.assertIn("react", pkg_bp["dependencies"])
+        self.assertEqual(
+            json.loads(files_bp["tsconfig.json"]["content"])["compilerOptions"]["jsx"],
+            "react-jsx",
+        )
+        self.assertNotIn("Cross-Origin-Opener-Policy", files_bp["vite.config.ts"]["content"])
+        self.assertIn("loadGhostscriptWASM", files_bp["src/ghostscript/worker.ts"]["content"])
+        self.assertIn("requestFullscreen", files_bp["src/App.tsx"]["content"])
+        self.assertNotIn("import React", files_bp["src/App.tsx"]["content"])
+        self.assertNotIn("import React", files_bp["tests/App.test.tsx"]["content"])
+        self._assert_markdownlint_compliant(files_bp["README.md"]["content"])
+
+        # 3. local_wasm + Vanilla TS
+        ctx_local = {
+            "project_name": "custom-gs-wasm",
+            "project_slug": "custom_gs_wasm",
+            "wasm_runtime": "local_wasm",
+            "ui_framework": "vanilla",
+        }
+        files_local = self.manager.preview("ghostscript-wasm", ctx_local)
+        self.assertIn("public/wasm/README.md", files_local)
+        pkg_local = json.loads(files_local["package.json"]["content"])
+        self.assertEqual(pkg_local["dependencies"], {})
+        self.assertIn("/wasm/", files_local["src/ghostscript/worker.ts"]["content"])
+        self._assert_markdownlint_compliant(files_local["public/wasm/README.md"]["content"])
+        self._assert_markdownlint_compliant(files_local["README.md"]["content"])
+
     def test_preview_rust_game(self):
         """Verifies template rendering and preview for all rust-game framework variants."""
         import json
@@ -1317,6 +1442,9 @@ class TestTemplateManager(unittest.TestCase):
             ("android-app", {"app_type": "navigation_mvvm", "package_prefix": "com.example", "min_sdk": "26", "target_sdk": "35", "di_framework": "hilt", "enable_room": True, "enable_networking": True, "enable_tests": True}),
             ("android-app", {"app_type": "bottom_nav", "package_prefix": "de.test", "min_sdk": "24", "target_sdk": "34", "di_framework": "koin", "enable_room": False, "enable_networking": False, "enable_tests": True}),
             ("android-app", {"app_type": "single_screen", "package_prefix": "com.example", "min_sdk": "31", "target_sdk": "36", "di_framework": "none", "enable_room": False, "enable_networking": False, "enable_tests": False}),
+            ("ghostscript-wasm", {"wasm_runtime": "wghostscript", "ui_framework": "vanilla", "enable_coop_coep": False}),
+            ("ghostscript-wasm", {"wasm_runtime": "bentopdf", "ui_framework": "react", "enable_coop_coep": True}),
+            ("ghostscript-wasm", {"wasm_runtime": "local_wasm", "ui_framework": "vanilla", "enable_coop_coep": False}),
         ]
 
         for t_id, extra_ctx in variants:

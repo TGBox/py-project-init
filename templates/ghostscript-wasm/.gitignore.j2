@@ -1,0 +1,20 @@
+{% set runtime = wasm_runtime | default('wghostscript') %}
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.local
+.env
+.env.*
+!.env.example
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+.idea/
+.DS_Store
+Thumbs.db
+{% if runtime == 'local_wasm' %}
+# Optional: Große lokale WASM-Binaries über Git LFS verwalten oder hier ausklammern:
+# public/wasm/*.wasm
+{% endif %}

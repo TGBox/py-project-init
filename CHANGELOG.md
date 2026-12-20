@@ -1,8 +1,21 @@
 # Changelog
 
+## SemVer v3.4.4
+
+- 2026-12-18 (d194162): feat: add new template for wasm web assembly
+
 ## SemVer v3.4.3
 
-- 2026-12-10 (0063615): feat: adjust app to allow for transferring the new project to the claude desktop app and to open the project folder in a new antigravity folder
+- 2026-12-16 (68bf01d): Merge pull request #18 from TGBox/fix-token-permission-explanation
+- 2026-12-16 (1ac0d84): fix: fix app not explaining the missing permissions correctly when token is insufficient
+- 2026-12-14 (787e2d3): Merge pull request #17 from TGBox/git-retry
+- 2026-12-14 (02739dc): fix: add retry logic for failed attempts that would have been viable
+- 2026-12-14 (feb2901): Merge pull request #16 from TGBox/android-template
+- 2026-12-14 (c5c53bd): feat: add new template to create an android app project
+- 2026-12-14 (b4e0c84): Merge pull request #15 from TGBox/fix-icon
+- 2026-12-14 (2bd4ba8): fix: change app icon, adjust spec file to use new icon
+- 2026-12-13 (fa7d5ae): Merge pull request #14 from TGBox/ide-and-ai-transfer
+- 2026-12-10 (7df649e): feat: adjust app to allow for transferring the new project to the claude desktop app and to open the project folder in a new antigravity folder
 
 ## SemVer v3.4.2
 

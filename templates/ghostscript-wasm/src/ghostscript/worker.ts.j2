@@ -1,0 +1,352 @@
+{% set runtime = wasm_runtime | default('wghostscript') %}
+{% if runtime == 'wghostscript' %}
+import {
+  initWGhostscript,
+  type WGhostscriptInstance,
+} from '@wasmedia/wghostscript';
+{% elif runtime == 'bentopdf' %}
+import { loadGhostscriptWASM } from '@bentopdf/gs-wasm';
+{% endif %}
+import {
+  buildCompressArgs,
+{% if runtime != 'wghostscript' %}
+  buildExtractTextArgs,
+  buildPdfaArgs,
+  buildPsToPdfArgs,
+  buildRenderPngArgs,
+{% endif %}
+  clampDpi,
+  inferMimeType,
+  parseCustomArgs,
+  sanitizeFileName,
+} from './commands';
+import type {
+  GhostscriptJobInput,
+  GhostscriptJobResult,
+  GhostscriptOutputFile,
+  WorkerRequestMessage,
+  WorkerResponseMessage,
+} from './types';
+
+const workerScope = self as unknown as DedicatedWorkerGlobalScope;
+
+function collectTransferables(files: GhostscriptOutputFile[]): ArrayBuffer[] {
+  return files.map((file) => file.data.buffer as ArrayBuffer);
+}
+
+{% if runtime == 'wghostscript' %}
+let instancePromise: Promise<WGhostscriptInstance> | null = null;
+
+function getGhostscript(): Promise<WGhostscriptInstance> {
+  if (!instancePromise) {
+    instancePromise = initWGhostscript().catch((err) => {
+      instancePromise = null;
+      throw err;
+    });
+  }
+  return instancePromise;
+}
+
+async function runWithWGhostscript(
+  job: GhostscriptJobInput,
+): Promise<GhostscriptJobResult> {
+  const startedAt = performance.now();
+  const gs = await getGhostscript();
+  const safeName = sanitizeFileName(job.fileName);
+  const baseName = safeName.replace(/\.[^.]+$/, '') || 'dokument';
+  const outputFiles: GhostscriptOutputFile[] = [];
+  let extractedText: string | undefined;
+  let stdout = '';
+  let stderr = '';
+  let exitCode = 0;
+
+  switch (job.operation) {
+    case 'compress': {
+      const pdfBytes = await gs.ops.compressPdf(job.inputBytes, {
+        preset: job.preset ?? 'ebook',
+      });
+      outputFiles.push({
+        name: `${baseName}-komprimiert.pdf`,
+        mimeType: 'application/pdf',
+        data: pdfBytes.slice(),
+      });
+      break;
+    }
+    case 'render-png': {
+      const pages = await gs.ops.renderPdf(job.inputBytes, {
+        device: 'png16m',
+        dpi: clampDpi(job.dpi ?? 150),
+      });
+      for (const [name, bytes] of pages.entries()) {
+        outputFiles.push({
+          name,
+          mimeType: inferMimeType(name),
+          data: bytes.slice(),
+        });
+      }
+      break;
+    }
+    case 'extract-text': {
+      extractedText = await gs.ops.extractText(job.inputBytes);
+      const encoded = new TextEncoder().encode(extractedText);
+      outputFiles.push({
+        name: `${baseName}.txt`,
+        mimeType: 'text/plain; charset=utf-8',
+        data: encoded,
+      });
+      break;
+    }
+    case 'pdfa': {
+      const pdfaBytes = await gs.ops.convertPdf(job.inputBytes, {
+        target: 'PDF/A-2b',
+      });
+      outputFiles.push({
+        name: `${baseName}-pdfa2b.pdf`,
+        mimeType: 'application/pdf',
+        data: pdfaBytes.slice(),
+      });
+      break;
+    }
+    case 'ps-to-pdf': {
+      const pdfBytes = await gs.ops.psToPdf(job.inputBytes);
+      outputFiles.push({
+        name: `${baseName}.pdf`,
+        mimeType: 'application/pdf',
+        data: pdfBytes.slice(),
+      });
+      break;
+    }
+    case 'custom': {
+      const rawArgs = parseCustomArgs(job.customArgs ?? '');
+      const args =
+        rawArgs.length > 0
+          ? rawArgs
+          : buildCompressArgs(safeName, 'output.pdf', job.preset ?? 'ebook');
+      const res = await gs.execute(args, new Map([[safeName, job.inputBytes]]));
+      exitCode = res.exitCode;
+      stdout = res.stdout;
+      stderr = res.stderr;
+      for (const [name, bytes] of res.outputFiles.entries()) {
+        outputFiles.push({
+          name,
+          mimeType: inferMimeType(name),
+          data: bytes.slice(),
+        });
+      }
+      break;
+    }
+  }
+
+  return {
+    id: job.id,
+    exitCode,
+    stdout,
+    stderr,
+    outputFiles,
+    extractedText,
+    durationMs: Math.round(performance.now() - startedAt),
+  };
+}
+{% else %}
+interface EmscriptenFsLike {
+  mkdirTree(path: string): void;
+  writeFile(path: string, data: Uint8Array): void;
+  readFile(path: string): Uint8Array;
+  readdir(path: string): string[];
+  unlink(path: string): void;
+  rmdir(path: string): void;
+}
+
+interface EmscriptenGhostscriptLike {
+  callMain(args?: string[]): number;
+  FS: EmscriptenFsLike;
+}
+
+const stdoutBuffer: string[] = [];
+const stderrBuffer: string[] = [];
+let modulePromise: Promise<EmscriptenGhostscriptLike> | null = null;
+
+function getGhostscript(): Promise<EmscriptenGhostscriptLike> {
+  if (!modulePromise) {
+{% if runtime == 'bentopdf' %}
+    const baseUrl =
+      import.meta.env.VITE_GS_WASM_BASE_URL ||
+      'https://cdn.jsdelivr.net/npm/@bentopdf/gs-wasm@0.1.1/assets/';
+    modulePromise = loadGhostscriptWASM({
+      baseUrl,
+      print: (line: string) => stdoutBuffer.push(line),
+      printErr: (line: string) => stderrBuffer.push(line),
+    }).catch((err: unknown) => {
+      modulePromise = null;
+      throw err;
+    }) as Promise<EmscriptenGhostscriptLike>;
+{% else %}
+    const baseUrl = `${workerScope.location.origin}/wasm/`;
+    const moduleUrl = `${baseUrl}gs.js`;
+    modulePromise = import(/* @vite-ignore */ moduleUrl)
+      .then((mod) => {
+        const factory = mod.default ?? mod;
+        if (typeof factory !== 'function') {
+          throw new Error(
+            'Lokales WASM-Modul public/wasm/gs.js exportiert keine Emscripten-Factory.',
+          );
+        }
+        return factory({
+          locateFile: (path: string) => `${baseUrl}${path}`,
+          print: (line: string) => stdoutBuffer.push(line),
+          printErr: (line: string) => stderrBuffer.push(line),
+        });
+      })
+      .catch((err: unknown) => {
+        modulePromise = null;
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `Lokales Ghostscript-WASM konnte nicht geladen werden (${moduleUrl}). ` +
+            `Bitte public/wasm/gs.js und public/wasm/gs.wasm bereitstellen. Details: ${detail}`,
+        );
+      });
+{% endif %}
+  }
+  return modulePromise;
+}
+
+function cleanupWorkDir(fs: EmscriptenFsLike, workDir: string): void {
+  try {
+    const entries = fs.readdir(workDir);
+    for (const entry of entries) {
+      if (entry === '.' || entry === '..') continue;
+      try {
+        fs.unlink(`${workDir}/${entry}`);
+      } catch {
+        // Ignore individual entry cleanup errors
+      }
+    }
+    fs.rmdir(workDir);
+  } catch {
+    // Ignore directory cleanup errors
+  }
+}
+
+async function runWithEmscripten(
+  job: GhostscriptJobInput,
+): Promise<GhostscriptJobResult> {
+  const startedAt = performance.now();
+  const gs = await getGhostscript();
+  const safeId = job.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const workDir = `/work_${safeId}`;
+  const safeName = sanitizeFileName(job.fileName);
+  const baseName = safeName.replace(/\.[^.]+$/, '') || 'dokument';
+  const inputPath = `${workDir}/${safeName}`;
+
+  stdoutBuffer.length = 0;
+  stderrBuffer.length = 0;
+  gs.FS.mkdirTree(workDir);
+  gs.FS.writeFile(inputPath, job.inputBytes);
+
+  try {
+    let args: string[];
+    switch (job.operation) {
+      case 'compress':
+        args = buildCompressArgs(
+          inputPath,
+          `${workDir}/${baseName}-komprimiert.pdf`,
+          job.preset ?? 'ebook',
+        );
+        break;
+      case 'render-png':
+        args = buildRenderPngArgs(
+          inputPath,
+          `${workDir}/seite-%d.png`,
+          clampDpi(job.dpi ?? 150),
+        );
+        break;
+      case 'extract-text':
+        args = buildExtractTextArgs(inputPath, `${workDir}/${baseName}.txt`);
+        break;
+      case 'pdfa':
+        args = buildPdfaArgs(inputPath, `${workDir}/${baseName}-pdfa2b.pdf`);
+        break;
+      case 'ps-to-pdf':
+        args = buildPsToPdfArgs(inputPath, `${workDir}/${baseName}.pdf`);
+        break;
+      case 'custom': {
+        const parsed = parseCustomArgs(job.customArgs ?? '');
+        args =
+          parsed.length > 0
+            ? parsed.map((token) =>
+                token
+                  .replaceAll('{input}', inputPath)
+                  .replaceAll('{workDir}', workDir),
+              )
+            : buildCompressArgs(
+                inputPath,
+                `${workDir}/${baseName}-ausgabe.pdf`,
+                job.preset ?? 'ebook',
+              );
+        break;
+      }
+    }
+
+    const exitCode = gs.callMain(args);
+    const outputFiles: GhostscriptOutputFile[] = [];
+    let extractedText: string | undefined;
+
+    for (const entry of gs.FS.readdir(workDir)) {
+      if (entry === '.' || entry === '..' || entry === safeName) {
+        continue;
+      }
+      const bytes = gs.FS.readFile(`${workDir}/${entry}`).slice();
+      if (job.operation === 'extract-text' && entry.endsWith('.txt')) {
+        extractedText = new TextDecoder().decode(bytes);
+      }
+      outputFiles.push({
+        name: entry,
+        mimeType: inferMimeType(entry),
+        data: bytes,
+      });
+    }
+
+    return {
+      id: job.id,
+      exitCode,
+      stdout: stdoutBuffer.join('\n'),
+      stderr: stderrBuffer.join('\n'),
+      outputFiles,
+      extractedText,
+      durationMs: Math.round(performance.now() - startedAt),
+    };
+  } finally {
+    cleanupWorkDir(gs.FS, workDir);
+  }
+}
+{% endif %}
+
+workerScope.addEventListener(
+  'message',
+  async (event: MessageEvent<WorkerRequestMessage>) => {
+    const msg = event.data;
+    if (msg?.type !== 'run') {
+      return;
+    }
+
+    try {
+{% if runtime == 'wghostscript' %}
+      const result = await runWithWGhostscript(msg.payload);
+{% else %}
+      const result = await runWithEmscripten(msg.payload);
+{% endif %}
+      const response: WorkerResponseMessage = { type: 'result', payload: result };
+      workerScope.postMessage(response, collectTransferables(result.outputFiles));
+    } catch (err) {
+      const response: WorkerResponseMessage = {
+        type: 'error',
+        id: msg.payload.id,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Unbekannter Fehler bei der Ghostscript-Verarbeitung.',
+      };
+      workerScope.postMessage(response);
+    }
+  },
+);

@@ -1,0 +1,75 @@
+{% set runtime = wasm_runtime | default('wghostscript') %}
+{% set ui = ui_framework | default('vanilla') %}
+# {{ project_name }}
+
+{{ description or 'Clientseitige PDF- und PostScript-Verarbeitung mit Ghostscript WebAssembly.' }}
+
+Web-Anwendung mit **TypeScript**, **Vite**, **Web Worker** und **Ghostscript WebAssembly** (`{% if runtime == 'wghostscript' %}@wasmedia/wghostscript{% elif runtime == 'bentopdf' %}@bentopdf/gs-wasm{% else %}lokales Emscripten-WASM-Bundle{% endif %}` / `{% if ui == 'react' %}React 19{% else %}Vanilla TypeScript{% endif %}`).
+
+## Schnellstart
+
+Voraussetzung: [Node.js](https://nodejs.org/) (Version >= 20)
+
+```bash
+npm install
+npm run dev
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+```
+
+{% if runtime == 'local_wasm' %}
+## Lokale WASM-Dateien einbinden
+
+Lege deine kompilierten Emscripten-Artefakte unter `public/wasm/gs.js` und `public/wasm/gs.wasm` ab (siehe `public/wasm/README.md`).
+
+{% endif %}
+## Architektur
+
+- **Main Thread (`src/ghostscript/client.ts`)**: Verwaltet den Web Worker, korreliert Jobs per ID und überträgt Eingabedaten effizient per `Transferable`.
+- **Web Worker (`src/ghostscript/worker.ts`)**: Führt Ghostscript-WASM außerhalb des UI-Threads aus, sodass die Oberfläche jederzeit reaktionsfähig bleibt.
+- **UI & Vollbildmodus (`{% if ui == 'react' %}src/App.tsx{% else %}src/ui.ts{% endif %}`)**: Drag-&-Drop-Oberfläche für PDF/PS-Dateien inkl. Umschaltung zwischen Fenster- und Vollbildmodus (Button oder Taste `F11`).
+
+## Unterstützte Operationen
+
+- **PDF komprimieren**: Dateigröße über Ghostscript-Presets (`screen`, `ebook`, `printer`, `prepress`) reduzieren.
+- **PDF → PNG rendern**: Seiten clientseitig mit wählbarer DPI-Auflösung (`36`–`600` DPI) rasterisieren.
+- **Text extrahieren**: Textinhalt aus PDF-Dokumenten über `txtwrite` auslesen.
+- **PDF/A-2b konvertieren**: Langzeitarchiv-kompatible PDFs erzeugen.
+- **PostScript → PDF**: `.ps`- und `.eps`-Dateien direkt im Browser nach PDF konvertieren.
+- **Eigene CLI-Argumente**: Direkte Ghostscript-Aufrufe gegen das virtuelle Dateisystem.
+
+## Lizenzhinweis
+
+Ghostscript steht unter der **GNU Affero General Public License v3.0 (AGPL-3.0)** bzw. einer kommerziellen Lizenz von Artifex Software, Inc. Prüfe vor dem produktiven Einsatz die Lizenzbedingungen der gewählten WASM-Runtime.
+
+## Projektstruktur
+
+```text
+{{ project_name }}/
+├── src/
+│   ├── ghostscript/
+│   │   ├── client.ts
+│   │   ├── commands.ts
+│   │   ├── types.ts
+│   │   └── worker.ts
+{% if ui == 'react' %}
+│   ├── App.tsx
+│   ├── main.tsx
+{% else %}
+│   ├── ui.ts
+│   ├── main.ts
+{% endif %}
+│   ├── style.css
+│   └── vite-env.d.ts
+├── tests/
+│   ├── client.test.ts
+│   ├── commands.test.ts
+│   └── App.test.{% if ui == 'react' %}tsx{% else %}ts{% endif %}
+├── index.html
+├── package.json
+├── tsconfig.json
+└── vite.config.ts
+```
+

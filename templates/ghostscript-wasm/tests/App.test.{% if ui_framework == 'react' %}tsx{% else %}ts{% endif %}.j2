@@ -1,0 +1,37 @@
+{% set ui = ui_framework | default('vanilla') %}
+{% if ui == 'react' %}
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import App from '../src/App';
+
+describe('App', () => {
+  it('renders German workspace title, fullscreen button, and operations', () => {
+    render(<App />);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain(
+      '{{ project_name }}',
+    );
+    expect(
+      screen.getByRole('button', { name: /Vollbildmodus/i }),
+    ).toBeDefined();
+    expect(screen.getByLabelText(/Operation/i)).toBeDefined();
+  });
+});
+{% else %}
+import { describe, expect, it } from 'vitest';
+import { mountApp } from '../src/ui';
+
+describe('Ghostscript WASM UI', () => {
+  it('renders German workspace title, fullscreen button, and operations', () => {
+    const root = document.createElement('div');
+    const cleanup = mountApp(root);
+
+    expect(root.querySelector('h1')?.textContent).toContain('{{ project_name }}');
+    expect(root.querySelector('#fullscreen-btn')?.textContent).toContain(
+      'Vollbildmodus',
+    );
+    expect(root.querySelector('#operation-select')).not.toBeNull();
+
+    cleanup();
+  });
+});
+{% endif %}
