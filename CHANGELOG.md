@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v3.5.0
+
+- 2026-12-21 (0cb9999): fix: fix icon usage in window and task bar
+
 ## SemVer v3.4.4
 
-- 2026-12-18 (d194162): feat: add new template for wasm web assembly
+- 2026-12-20 (ce71c5b): Merge pull request #19 from TGBox/wasm
+- 2026-12-18 (301ca90): feat: add new template for wasm web assembly
 
 ## SemVer v3.4.3
 

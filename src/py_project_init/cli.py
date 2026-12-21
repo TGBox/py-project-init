@@ -26,14 +26,9 @@ def run_cli(args: list[str] | None = None) -> int:
 
     # If no arguments provided or explicitly requested --gui, signal to launch GUI
     if not args or "--gui" in args:
-        from PySide6.QtWidgets import QApplication
+        from py_project_init.ui.main_window import launch_gui
 
-        from py_project_init.ui.main_window import MainWindow
-
-        app = QApplication.instance() or QApplication(sys.argv[:1])
-        window = MainWindow()
-        window.show()
-        return app.exec()
+        return launch_gui(sys.argv[:1])
 
     parser = argparse.ArgumentParser(
         prog="py-project-init",

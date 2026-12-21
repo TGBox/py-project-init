@@ -1,10 +1,11 @@
+import ctypes
 import json
 import re
 import sys
 import shutil
 from pathlib import Path
 from PySide6.QtCore import QThread, Signal, QSettings, QByteArray, QUrl, Qt, QEvent
-from PySide6.QtGui import QAction, QKeySequence, QDesktopServices
+from PySide6.QtGui import QAction, QKeySequence, QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QComboBox, QCheckBox, QPushButton, QTextEdit,
@@ -46,6 +47,52 @@ from py_project_init.ui.dialogs import (
 
 CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake", "java", "adb"]
 _VALID_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
+APP_USER_MODEL_ID = "DaniBani.ProjectScaffolder"
+APP_ICON_FILENAME = "ProjectScaffolder.ico"
+
+
+def get_base_dir() -> Path:
+    """Returns the application base directory for both source and frozen runs."""
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass)
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent.parent.parent
+
+
+def get_app_icon_path() -> Path | None:
+    """Returns the path to the application icon if it exists."""
+    icon_path = get_base_dir() / "assets" / APP_ICON_FILENAME
+    return icon_path if icon_path.is_file() else None
+
+
+def load_app_icon() -> QIcon:
+    """Loads the application icon. Call only after QApplication exists."""
+    icon_path = get_app_icon_path()
+    return QIcon(str(icon_path)) if icon_path is not None else QIcon()
+
+
+def configure_windows_app_id(app_id: str = APP_USER_MODEL_ID) -> None:
+    """Sets an explicit Windows AppUserModelID before creating QApplication."""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+    except (AttributeError, OSError):
+        pass
+
+
+def launch_gui(argv: list[str] | None = None) -> int:
+    """Configures process identity, loads the app icon, and starts the Qt event loop."""
+    configure_windows_app_id()
+    app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
+    app_icon = load_app_icon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
+    window = MainWindow()
+    window.show()
+    return app.exec()
 
 
 class _ClickableWrapLabel(QLabel):
@@ -179,11 +226,15 @@ class MainWindow(QMainWindow):
         self.settings = QSettings("DaniBani", "PyProjectInit")
 
         # Template initialization
-        if getattr(sys, "frozen", False):
-            base_dir = Path(sys._MEIPASS)
-        else:
-            base_dir = Path(__file__).resolve().parent.parent.parent.parent
+        base_dir = get_base_dir()
         self.default_templates_dir = base_dir / "templates"
+
+        app_icon = load_app_icon()
+        if not app_icon.isNull():
+            self.setWindowIcon(app_icon)
+            app_instance = QApplication.instance()
+            if app_instance is not None and app_instance.windowIcon().isNull():
+                app_instance.setWindowIcon(app_icon)
 
         # Load any custom templates directories from settings
         custom_dirs = [Path(p) for p in self.settings.value("custom_templates_dirs", []) if Path(p).is_dir()]
@@ -2556,7 +2607,4 @@ class MainWindow(QMainWindow):
 
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    window = MainWindow()
-    window.show()
-    sys.exit(app.exec())
+    sys.exit(launch_gui(sys.argv))
