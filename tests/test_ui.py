@@ -6,10 +6,17 @@ from unittest.mock import patch
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PySide6.QtCore import QSettings
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton, QScrollArea
 from py_project_init.core.launcher import POST_CREATE_TARGETS, LaunchResult
 from py_project_init.core.tool_installer import InstallMethod
-from py_project_init.ui.main_window import CHECKED_TOOLS, MainWindow
+from py_project_init.ui.main_window import (
+    CHECKED_TOOLS,
+    MainWindow,
+    get_app_icon_path,
+    launch_gui,
+    load_app_icon,
+)
 from py_project_init.ui.dialogs import (
     PreviewDialog,
     RetrofitDialog,
@@ -676,6 +683,49 @@ class TestMainWindow(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(self.window.git_tags_enable_cb.isEnabled())
         self.assertTrue(all(lbl.isEnabled() for lbl in self.window.git_tags_enable_cb._linked_labels))
+
+    def test_app_icon_loading_and_window_icon(self):
+        """Verifies icon resolution for source/frozen runs and icon assignment on window and app."""
+        icon_path = get_app_icon_path()
+        self.assertIsNotNone(icon_path)
+        self.assertTrue(icon_path.is_file())
+        self.assertEqual(icon_path.name, "ProjectScaffolder.ico")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            frozen_icon = Path(temp_dir) / "assets" / "ProjectScaffolder.ico"
+            frozen_icon.parent.mkdir(parents=True, exist_ok=True)
+            frozen_icon.write_bytes(icon_path.read_bytes())
+            with patch("py_project_init.ui.main_window.sys.frozen", True, create=True), \
+                 patch("py_project_init.ui.main_window.sys._MEIPASS", temp_dir, create=True):
+                resolved = get_app_icon_path()
+                self.assertEqual(resolved, frozen_icon)
+
+        icon = load_app_icon()
+        self.assertFalse(icon.isNull())
+        self.assertTrue(icon.availableSizes())
+        self.assertFalse(self.window.windowIcon().isNull())
+        app_instance = QApplication.instance()
+        self.assertIsNotNone(app_instance)
+        self.assertFalse(app_instance.windowIcon().isNull())
+
+    def test_launch_gui_sets_windows_app_id_and_icon(self):
+        """Verifies launch_gui configures the Windows AppUserModelID, sets app icon, and shows MainWindow."""
+        app_instance = QApplication.instance()
+        orig_icon = app_instance.windowIcon()
+        try:
+            app_instance.setWindowIcon(QIcon())
+            with patch("py_project_init.ui.main_window.configure_windows_app_id") as mock_app_id, \
+                 patch("py_project_init.ui.main_window.MainWindow") as mock_window_cls, \
+                 patch.object(app_instance, "exec", return_value=0) as mock_exec:
+                exit_code = launch_gui([])
+
+            self.assertEqual(exit_code, 0)
+            mock_app_id.assert_called_once()
+            self.assertFalse(app_instance.windowIcon().isNull())
+            mock_window_cls.return_value.show.assert_called_once()
+            mock_exec.assert_called_once()
+        finally:
+            app_instance.setWindowIcon(orig_icon)
 
 
 if __name__ == "__main__":
