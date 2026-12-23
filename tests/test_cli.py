@@ -22,6 +22,7 @@ class TestCLI(unittest.TestCase):
         self.assertIn("rust-cli", output)
         self.assertIn("cpp-juce-vst", output)
         self.assertIn("rust-game", output)
+        self.assertIn("godot-game", output)
         self.assertIn("ghostscript-wasm", output)
         self.assertIn("android-app", output)
 
@@ -181,6 +182,44 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(code, 0)
             mock_launch.assert_called_once()
             self.assertEqual(mock_launch.call_args.args[0], "android-studio")
+
+    def test_preview_godot_game_via_cli(self):
+        """Verifies --preview with -t godot-game outputs Godot 4 project and GDScript files."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = run_cli([
+                    "my-godot-game",
+                    "-t", "godot-game",
+                    "-p", temp_dir,
+                    "--preview",
+                ])
+            self.assertEqual(code, 0)
+            target = Path(temp_dir) / "my-godot-game"
+            self.assertFalse(target.exists())
+            output = out.getvalue()
+            self.assertIn("project.godot", output)
+            self.assertIn("scenes/main.tscn", output)
+            self.assertIn("scripts/core/game_state.gd", output)
+            self.assertIn("tests/run_tests.gd", output)
+
+    def test_cli_open_godot_dispatch(self):
+        """Verifies --open godot is accepted and dispatches to launch_project."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            out = io.StringIO()
+            with patch("sys.stdout", out), patch(
+                "py_project_init.cli.launch_project",
+                return_value=LaunchResult(True, "Im Godot Editor geöffnet."),
+            ) as mock_launch:
+                code = run_cli([
+                    "godot_open_app",
+                    "-t", "godot-game",
+                    "-p", temp_dir,
+                    "--open", "godot",
+                ])
+            self.assertEqual(code, 0)
+            mock_launch.assert_called_once()
+            self.assertEqual(mock_launch.call_args.args[0], "godot")
 
 
     def test_cli_github_and_gitlab_mutually_exclusive(self):

@@ -111,6 +111,18 @@ TOOL_CATALOG: dict[str, ToolInfo] = {
             r"%ANDROID_SDK_ROOT%\platform-tools",
         ),
     ),
+    "godot": ToolInfo(
+        tool_id="godot",
+        display_name="Godot Engine (4.x)",
+        description="Open-Source 2D/3D Game-Engine (benötigt für Godot-Spieleprojekte).",
+        download_url="https://godotengine.org/download/",
+        windows_fallback_dirs=(
+            r"%LOCALAPPDATA%\Programs\Godot",
+            r"%LOCALAPPDATA%\Microsoft\WinGet\Links",
+            r"C:\Program Files\Godot",
+            r"~\scoop\shims",
+        ),
+    ),
 }
 
 _WINDOWS_WINGET_PACKAGES: dict[str, str] = {
@@ -123,6 +135,7 @@ _WINDOWS_WINGET_PACKAGES: dict[str, str] = {
     "cmake": "Kitware.CMake",
     "java": "EclipseAdoptium.Temurin.17.JDK",
     "adb": "Google.PlatformTools",
+    "godot": "GodotEngine.GodotEngine",
 }
 
 _WINDOWS_SCOOP_PACKAGES: dict[str, str] = {
@@ -135,6 +148,7 @@ _WINDOWS_SCOOP_PACKAGES: dict[str, str] = {
     "cmake": "cmake",
     "java": "temurin17-jdk",
     "adb": "adb",
+    "godot": "godot",
 }
 
 _WINDOWS_CHOCO_PACKAGES: dict[str, str] = {
@@ -147,6 +161,7 @@ _WINDOWS_CHOCO_PACKAGES: dict[str, str] = {
     "cmake": "cmake",
     "java": "temurin17",
     "adb": "adb",
+    "godot": "godot",
 }
 
 _MACOS_BREW_PACKAGES: dict[str, str] = {
@@ -159,6 +174,7 @@ _MACOS_BREW_PACKAGES: dict[str, str] = {
     "cmake": "cmake",
     "java": "openjdk@17",
     "adb": "android-platform-tools",
+    "godot": "godot",
 }
 
 _LINUX_APT_PACKAGES: dict[str, str] = {
@@ -179,6 +195,7 @@ _LINUX_DNF_PACKAGES: dict[str, str] = {
     "cmake": "cmake",
     "java": "java-17-openjdk-devel",
     "adb": "android-tools",
+    "godot": "godot",
 }
 
 

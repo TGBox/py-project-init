@@ -1,0 +1,35 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Godot: Editor öffnen",
+      "type": "shell",
+      "command": "godot",
+      "args": ["--editor", "--path", "${workspaceFolder}"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Godot: Spiel starten",
+      "type": "shell",
+      "command": "godot",
+      "args": ["--path", "${workspaceFolder}"],
+      "problemMatcher": []
+    }{% if enable_tests %},
+    {
+      "label": "{% if scripting_language == 'csharp' %}.NET: Tests ausführen{% else %}Godot: Headless-Tests ausführen{% endif %}",
+      "type": "shell",
+{% if scripting_language == 'csharp' %}
+      "command": "dotnet",
+      "args": ["test", "tests/csharp/{{ project_name }}.Tests.csproj"],
+{% else %}
+      "command": "godot",
+      "args": ["--headless", "--path", "${workspaceFolder}", "--script", "res://tests/run_tests.gd"],
+{% endif %}
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }{% endif %}
+  ]
+}

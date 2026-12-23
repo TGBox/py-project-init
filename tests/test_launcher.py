@@ -10,12 +10,14 @@ from py_project_init.core.launcher import (
     build_claude_project_brief,
     find_android_studio_executable,
     find_antigravity_ide_executable,
+    find_godot_executable,
     launch_project,
     open_claude_web_project,
     open_in_android_studio,
     open_in_antigravity,
     open_in_claude_desktop,
     open_in_cursor,
+    open_in_godot,
     open_in_vscode,
 )
 
@@ -232,6 +234,56 @@ class TestLauncher(unittest.TestCase):
                 res_missing = open_in_android_studio(project_dir)
             self.assertFalse(res_missing.ok)
             self.assertIn("Android Studio", res_missing.message)
+
+    def test_find_and_open_godot(self):
+        with tempfile.TemporaryDirectory() as td:
+            godot_dir = Path(td) / "Programs" / "Godot"
+            godot_dir.mkdir(parents=True)
+            console_exe = godot_dir / "Godot_v4.4-stable_win64_console.exe"
+            gui_exe = godot_dir / "Godot_v4.4-stable_win64.exe"
+            console_exe.write_text("", encoding="utf-8")
+            gui_exe.write_text("", encoding="utf-8")
+
+            with patch("py_project_init.core.launcher.sys.platform", "win32"), \
+                 patch("py_project_init.core.launcher.shutil.which", return_value=str(gui_exe)):
+                self.assertEqual(find_godot_executable(), str(gui_exe))
+
+            with patch("py_project_init.core.launcher.sys.platform", "win32"), \
+                 patch("py_project_init.core.launcher.shutil.which", return_value=None), \
+                 patch.dict("os.environ", {"LOCALAPPDATA": td, "ProgramFiles": td}, clear=False):
+                self.assertEqual(find_godot_executable(), str(gui_exe))
+
+            gui_exe.unlink()
+            console_exe.unlink()
+            with patch("py_project_init.core.launcher.sys.platform", "win32"), \
+                 patch("py_project_init.core.launcher.shutil.which", return_value=None), \
+                 patch.dict("os.environ", {"LOCALAPPDATA": td, "ProgramFiles": td}, clear=False):
+                self.assertIsNone(find_godot_executable())
+
+            project_dir = Path(td) / "godot_app"
+            project_dir.mkdir()
+            with patch("py_project_init.core.launcher.find_godot_executable", return_value="C:/Godot/godot.exe"), \
+                 patch("py_project_init.core.launcher._popen_gui_or_cli") as mock_popen:
+                res_ok = open_in_godot(project_dir)
+            self.assertTrue(res_ok.ok)
+            mock_popen.assert_called_once_with(
+                "C:/Godot/godot.exe",
+                ["--editor", "--path", str(project_dir.resolve())],
+            )
+
+            with patch("py_project_init.core.launcher.open_in_godot", return_value=LaunchResult(True, "ok")) as mock_godot:
+                dispatch_res = launch_project("godot", project_dir)
+            self.assertTrue(dispatch_res.ok)
+            mock_godot.assert_called_once_with(project_dir)
+
+            with patch("py_project_init.core.launcher.find_godot_executable", return_value=None):
+                res_missing = open_in_godot(project_dir)
+            self.assertFalse(res_missing.ok)
+            self.assertIn("Godot", res_missing.message)
+
+            res_missing_dir = open_in_godot(Path(td) / "missing_godot_dir")
+            self.assertFalse(res_missing_dir.ok)
+            self.assertIn("nicht gefunden", res_missing_dir.message)
 
 
 if __name__ == "__main__":

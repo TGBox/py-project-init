@@ -1,0 +1,39 @@
+{% if dimension == '3d' %}
+extends Node3D
+{% else %}
+extends Node2D
+{% endif %}
+
+## Connects autoload signals to the German HUD overlay.
+
+@onready var _status_label: Label = $HUD/MarginContainer/StatusLabel
+
+
+func _ready() -> void:
+	GameManager.score_changed.connect(_on_score_changed)
+	GameManager.pause_toggled.connect(_on_pause_toggled)
+	ScreenModeController.screen_mode_changed.connect(_on_screen_mode_changed)
+	_update_hud()
+
+
+func _on_score_changed(_new_score: int) -> void:
+	_update_hud()
+
+
+func _on_pause_toggled(_paused: bool) -> void:
+	_update_hud()
+
+
+func _on_screen_mode_changed(_is_fullscreen: bool) -> void:
+	_update_hud()
+
+
+func _update_hud() -> void:
+	var mode_text: String = "Vollbild" if ScreenModeController.is_fullscreen() else "Fenster"
+	var pause_text: String = "Pausiert" if GameManager.state.is_paused else "Läuft"
+	_status_label.text = (
+		"{{ project_name }}\n"
+		+ "Bewegung: WASD / Pfeiltasten\n"
+		+ "Vollbild / Fenster: F11 oder Alt+Enter (%s)\n" % mode_text
+		+ "Pause: Esc (%s) | Punkte: %d" % [pause_text, GameManager.state.score]
+	)

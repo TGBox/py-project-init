@@ -425,7 +425,7 @@ fi
 
 if [ "$SKIP_TESTS" = "0" ] && [ "$SMART_TESTS" = "true" ]; then
     # Prüfe auf gängige Quellcode-Dateiendungen
-    CODE_CHANGES=$(echo "$CLEAN_CHANGED" | grep -Ei '\.(py|rs|ts|tsx|js|jsx|mjs|cjs|vue|svelte|cs|shader|asmdef|go|c|cpp|cc|cxx|h|hpp|kt|kts|java|sh|bash|ps1)$' || true)
+    CODE_CHANGES=$(echo "$CLEAN_CHANGED" | grep -Ei '\.(py|rs|ts|tsx|js|jsx|mjs|cjs|vue|svelte|cs|gd|gdshader|tscn|tres|shader|asmdef|go|c|cpp|cc|cxx|h|hpp|kt|kts|java|sh|bash|ps1)$' || true)
 
     if [ -z "$CODE_CHANGES" ]; then
         echo "----------------------------------------------------------------"
@@ -488,6 +488,28 @@ if [ "$SKIP_TESTS" = "0" ]; then
             echo "Führe Unity Test Runner vor dem Push aus..."
             Unity -batchmode -runTests -projectPath . -testPlatform PlayMode -testResults tests/results.xml || {
                 echo "FEHLER: Unity Tests vor dem Push fehlgeschlagen. Push abgebrochen." >&2
+                exit 1
+            }
+        fi
+    elif [ -f "project.godot" ]; then
+        if [ -f "tests/run_tests.gd" ]; then
+            GODOT_BIN=""
+            if command -v godot >/dev/null 2>&1; then
+                GODOT_BIN="godot"
+            elif command -v godot4 >/dev/null 2>&1; then
+                GODOT_BIN="godot4"
+            fi
+            if [ -n "$GODOT_BIN" ]; then
+                echo "Führe Godot Headless-Tests vor dem Push aus ($GODOT_BIN)..."
+                "$GODOT_BIN" --headless --path . --script res://tests/run_tests.gd || {
+                    echo "FEHLER: Godot Tests vor dem Push fehlgeschlagen. Push abgebrochen." >&2
+                    exit 1
+                }
+            fi
+        elif compgen -G "tests/csharp/*.csproj" >/dev/null 2>&1 && command -v dotnet >/dev/null 2>&1; then
+            echo "Führe Godot C# Tests vor dem Push aus (dotnet test)..."
+            dotnet test tests/csharp -q || {
+                echo "FEHLER: Godot C# Tests vor dem Push fehlgeschlagen. Push abgebrochen." >&2
                 exit 1
             }
         fi
@@ -570,6 +592,18 @@ import re
 try:
     with open('ProjectSettings/ProjectSettings.asset', 'r', encoding='utf-8') as f:
         m = re.search(r'bundleVersion:\s*["\']?(\d+\.\d+\.\d+)["\']?', f.read())
+        if m:
+            print(m.group(1))
+except Exception:
+    pass
+EOF
+)
+    elif [ -f "project.godot" ] && [ -n "$PYTHON_BIN" ]; then
+        CURRENT_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import re
+try:
+    with open('project.godot', 'r', encoding='utf-8') as f:
+        m = re.search(r'config/version\s*=\s*["\'](\d+\.\d+\.\d+)["\']', f.read())
         if m:
             print(m.group(1))
 except Exception:

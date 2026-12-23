@@ -1,0 +1,42 @@
+{% set cs_namespace = project_slug.replace('_', ' ').title().replace(' ', '') %}
+using Godot;
+using {{ cs_namespace }}.Core;
+using SysVector2 = System.Numerics.Vector2;
+
+namespace {{ cs_namespace }}.Gameplay;
+
+{% if dimension == '3d' %}
+/// <summary>
+/// Simple delta-time 3D player movement controller.
+/// </summary>
+public partial class PlayerController : CharacterBody3D
+{
+    [Export]
+    public float MoveSpeed { get; set; } = 6.0f;
+
+    public override void _PhysicsProcess(double delta)
+    {
+        Vector2 input = Input.GetVector("move_left", "move_right", "move_up", "move_down");
+        SysVector2 vel2d = GameState.ComputeVelocity2D(new SysVector2(input.X, input.Y), MoveSpeed);
+        Velocity = new Vector3(vel2d.X, 0f, vel2d.Y);
+        MoveAndSlide();
+    }
+}
+{% else %}
+/// <summary>
+/// Simple delta-time 2D player movement controller.
+/// </summary>
+public partial class PlayerController : CharacterBody2D
+{
+    [Export]
+    public float MoveSpeed { get; set; } = 280.0f;
+
+    public override void _PhysicsProcess(double delta)
+    {
+        Vector2 input = Input.GetVector("move_left", "move_right", "move_up", "move_down");
+        SysVector2 vel = GameState.ComputeVelocity2D(new SysVector2(input.X, input.Y), MoveSpeed);
+        Velocity = new Vector2(vel.X, vel.Y);
+        MoveAndSlide();
+    }
+}
+{% endif %}

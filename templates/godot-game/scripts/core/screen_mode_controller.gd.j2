@@ -1,0 +1,63 @@
+extends Node
+
+## Manages switching between windowed and fullscreen mode (F11 / Alt+Enter).
+
+signal screen_mode_changed(is_fullscreen: bool)
+
+const DEFAULT_WINDOW_SIZE: Vector2i = Vector2i(1280, 720)
+
+var _windowed_size: Vector2i = DEFAULT_WINDOW_SIZE
+var _windowed_position: Vector2i = Vector2i.ZERO
+var _has_windowed_position: bool = false
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_WINDOWED:
+		_remember_window_geometry()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("toggle_fullscreen"):
+		toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+		return
+
+	if event is InputEventKey:
+		var key_event: InputEventKey = event as InputEventKey
+		if key_event.pressed and not key_event.echo:
+			var is_f11: bool = key_event.keycode == KEY_F11
+			var is_alt_enter: bool = (key_event.keycode == KEY_ENTER or key_event.keycode == KEY_KP_ENTER) and key_event.alt_pressed
+			if is_f11 or is_alt_enter:
+				toggle_fullscreen()
+				get_viewport().set_input_as_handled()
+
+
+func is_fullscreen() -> bool:
+	var mode: DisplayServer.WindowMode = DisplayServer.window_get_mode()
+	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+
+func toggle_fullscreen() -> void:
+	set_fullscreen(not is_fullscreen())
+
+
+func set_fullscreen(enabled: bool) -> void:
+	if enabled:
+		if not is_fullscreen():
+			_remember_window_geometry()
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_size(_windowed_size)
+		if _has_windowed_position:
+			DisplayServer.window_set_position(_windowed_position)
+	screen_mode_changed.emit(enabled)
+
+
+func _remember_window_geometry() -> void:
+	var current_size: Vector2i = DisplayServer.window_get_size()
+	if current_size.x > 0 and current_size.y > 0:
+		_windowed_size = current_size
+	_windowed_position = DisplayServer.window_get_position()
+	_has_windowed_position = true

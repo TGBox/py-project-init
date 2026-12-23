@@ -1,0 +1,61 @@
+{% set cs_namespace = project_slug.replace('_', ' ').title().replace(' ', '') %}
+using System;
+using System.Numerics;
+
+namespace {{ cs_namespace }}.Core;
+
+/// <summary>
+/// Pure game state and movement math decoupled from Godot runtime types.
+/// </summary>
+public sealed class GameState
+{
+    public int Score { get; private set; }
+
+    public bool IsPaused { get; private set; }
+
+    public int AddScore(int points)
+    {
+        if (points > 0)
+        {
+            Score += points;
+        }
+        return Score;
+    }
+
+    public void ResetScore()
+    {
+        Score = 0;
+    }
+
+    public bool TogglePause()
+    {
+        IsPaused = !IsPaused;
+        return IsPaused;
+    }
+
+    public static Vector2 ComputeVelocity2D(Vector2 direction, float speed)
+    {
+        if (direction.LengthSquared() <= 1e-6f || speed <= 0f)
+        {
+            return Vector2.Zero;
+        }
+        return Vector2.Normalize(direction) * speed;
+    }
+
+    public static Vector2 ComputeMovementStep(Vector2 direction, float speed, float delta)
+    {
+        if (delta <= 0f)
+        {
+            return Vector2.Zero;
+        }
+        return ComputeVelocity2D(direction, speed) * delta;
+    }
+
+    public static Vector2 ClampPosition2D(Vector2 position, Vector2 minBounds, Vector2 maxBounds)
+    {
+        return new Vector2(
+            Math.Clamp(position.X, minBounds.X, maxBounds.X),
+            Math.Clamp(position.Y, minBounds.Y, maxBounds.Y)
+        );
+    }
+}

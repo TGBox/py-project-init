@@ -34,6 +34,7 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("rust-game", self.manager.templates)
         self.assertIn("node-ts", self.manager.templates)
         self.assertIn("unity-game", self.manager.templates)
+        self.assertIn("godot-game", self.manager.templates)
         self.assertIn("vscode-extension", self.manager.templates)
         self.assertIn("cpp-juce-vst", self.manager.templates)
         self.assertIn("ghostscript-wasm", self.manager.templates)
@@ -95,6 +96,15 @@ class TestTemplateManager(unittest.TestCase):
         unity_rec = self.manager.get_recommended_agent_configs("unity-game", "C#")
         self.assertIn("unity_csharp_standards", unity_rec["rules"])
         self.assertIn("unity-meta-checker", unity_rec["skills"])
+
+        # Godot 4 recommendations
+        godot_rec = self.manager.get_recommended_agent_configs(
+            "godot-game", "GDScript / C#"
+        )
+        self.assertIn("general_guidelines", godot_rec["rules"])
+        self.assertIn("godot_game_standards", godot_rec["rules"])
+        self.assertIn("godot-scene-checker", godot_rec["skills"])
+        self.assertIn("test-runner", godot_rec["skills"])
 
         # VS Code Extension recommendations
         vscode_rec = self.manager.get_recommended_agent_configs("vscode-extension", "TypeScript")
@@ -614,6 +624,117 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn("ScreenModeController", files["Assets/Scripts/Core/ScreenModeController.cs"]["content"])
         self.assertIn("KeyCode.F11", files["Assets/Scripts/Core/ScreenModeController.cs"]["content"])
         self.assertIn("com.unity.inputsystem", files["Packages/manifest.json"]["content"])
+
+    def test_preview_godot_game(self):
+        """Verifies template rendering and conditional files for godot-game variants."""
+        import json
+
+        # 1. GDScript + 2D + Forward+ (full setup)
+        ctx_gd = {
+            "project_name": "SkyRunner",
+            "project_slug": "sky_runner",
+            "description": "Ein Godot-Testspiel",
+            "godot_version": "4.4",
+            "scripting_language": "gdscript",
+            "dimension": "2d",
+            "renderer": "forward_plus",
+            "enable_tests": True,
+            "github_actions": True,
+            "vscode": True,
+            "enable_agent_configs": True,
+            "selected_agent_rules": ["general_guidelines", "godot_game_standards"],
+            "selected_agent_skills": ["godot-scene-checker", "test-runner"],
+        }
+        files_gd = self.manager.preview("godot-game", ctx_gd)
+        self.assertIn("project.godot", files_gd)
+        self.assertIn("icon.svg", files_gd)
+        self.assertIn("scenes/main.tscn", files_gd)
+        self.assertIn("scripts/main.gd", files_gd)
+        self.assertIn("scripts/core/game_state.gd", files_gd)
+        self.assertIn("scripts/core/game_manager.gd", files_gd)
+        self.assertIn("scripts/core/screen_mode_controller.gd", files_gd)
+        self.assertIn("scripts/gameplay/player_controller.gd", files_gd)
+        self.assertIn("tests/run_tests.gd", files_gd)
+        self.assertIn("tests/test_game_state.gd", files_gd)
+        self.assertIn(".github/workflows/godot-ci.yml", files_gd)
+        self.assertIn(".vscode/extensions.json", files_gd)
+        self.assertIn(".vscode/settings.json", files_gd)
+        self.assertIn(".vscode/tasks.json", files_gd)
+        self.assertIn(".vscode/launch.json", files_gd)
+        self.assertIn(".agents/rules/godot_game_standards.md", files_gd)
+        self.assertIn(".agents/skills/godot-scene-checker/SKILL.md", files_gd)
+        # Ensure no C# files leaked into GDScript variant
+        self.assertFalse(
+            any(p.endswith((".cs", ".csproj", ".sln")) for p in files_gd),
+            f"Unexpected C# files in GDScript variant: {[p for p in files_gd if p.endswith(('.cs', '.csproj', '.sln'))]}",
+        )
+        # Ensure no .gdignore in asset directories
+        self.assertFalse(any(p.endswith(".gdignore") for p in files_gd))
+        # Ensure all .vscode/*.json files are strict valid JSON
+        for rel_path, entry in files_gd.items():
+            if rel_path.startswith(".vscode/") and rel_path.endswith(".json"):
+                parsed = json.loads(entry["content"])
+                self.assertIsInstance(parsed, dict)
+        project_godot_gd = files_gd["project.godot"]["content"]
+        self.assertIn('config/version="0.1.0"', project_godot_gd)
+        self.assertIn("toggle_fullscreen", project_godot_gd)
+        self.assertIn("KEY_F11", files_gd["scripts/core/screen_mode_controller.gd"]["content"])
+
+        # 2. C# + 3D + Compatibility (with hyphen in project_name)
+        ctx_cs = {
+            "project_name": "neon-orbit",
+            "project_slug": "neon_orbit",
+            "godot_version": "4.3",
+            "scripting_language": "csharp",
+            "dimension": "3d",
+            "renderer": "compatibility",
+            "enable_tests": True,
+            "github_actions": True,
+            "vscode": True,
+        }
+        files_cs = self.manager.preview("godot-game", ctx_cs)
+        self.assertIn("neon-orbit.csproj", files_cs)
+        self.assertIn("neon-orbit.sln", files_cs)
+        self.assertIn("scripts/Main.cs", files_cs)
+        self.assertIn("scripts/core/GameState.cs", files_cs)
+        self.assertIn("scripts/core/GameManager.cs", files_cs)
+        self.assertIn("scripts/core/ScreenModeController.cs", files_cs)
+        self.assertIn("scripts/gameplay/PlayerController.cs", files_cs)
+        self.assertIn("tests/csharp/neon-orbit.Tests.csproj", files_cs)
+        self.assertIn("tests/csharp/GameStateTests.cs", files_cs)
+        # Ensure no GDScript files leaked into C# variant
+        self.assertFalse(
+            any(p.endswith(".gd") for p in files_cs),
+            f"Unexpected GDScript files in C# variant: {[p for p in files_cs if p.endswith('.gd')]}",
+        )
+        # Strict JSON validation for C# VS Code configs
+        for rel_path, entry in files_cs.items():
+            if rel_path.startswith(".vscode/") and rel_path.endswith(".json"):
+                parsed = json.loads(entry["content"])
+                self.assertIsInstance(parsed, dict)
+        self.assertIn("gl_compatibility", files_cs["project.godot"]["content"])
+        self.assertIn("namespace NeonOrbit.Core;", files_cs["scripts/core/GameState.cs"]["content"])
+        self.assertNotIn("using Godot;", files_cs["scripts/core/GameState.cs"]["content"])
+        self.assertIn("DefaultItemExcludes", files_cs["neon-orbit.csproj"]["content"])
+        self.assertIn("tests/**", files_cs["neon-orbit.csproj"]["content"])
+
+        # 3. Minimal (tests, CI, VS Code disabled)
+        ctx_min = {
+            "project_name": "TinyGodot",
+            "project_slug": "tiny_godot",
+            "godot_version": "4.4",
+            "scripting_language": "gdscript",
+            "dimension": "3d",
+            "renderer": "mobile",
+            "enable_tests": False,
+            "github_actions": False,
+            "vscode": False,
+        }
+        files_min = self.manager.preview("godot-game", ctx_min)
+        self.assertNotIn("tests/run_tests.gd", files_min)
+        self.assertNotIn(".github/workflows/godot-ci.yml", files_min)
+        self.assertNotIn(".vscode/settings.json", files_min)
+        self.assertIn("CharacterBody3D", files_min["scenes/main.tscn"]["content"])
 
     def test_preview_vscode_extension(self):
         """Verifies template rendering and preview for vscode-extension variants."""
@@ -1433,6 +1554,9 @@ class TestTemplateManager(unittest.TestCase):
             ("node-ts", {}),
             ("unity-game", {"unity_version": "6000.0", "render_pipeline": "urp", "dimension": "3d"}),
             ("unity-game", {"unity_version": "2022.3", "render_pipeline": "builtin", "dimension": "2d"}),
+            ("godot-game", {"godot_version": "4.4", "scripting_language": "gdscript", "dimension": "2d", "renderer": "forward_plus", "enable_tests": True}),
+            ("godot-game", {"godot_version": "4.3", "scripting_language": "csharp", "dimension": "3d", "renderer": "compatibility", "enable_tests": True}),
+            ("godot-game", {"godot_version": "4.4", "scripting_language": "gdscript", "dimension": "3d", "renderer": "mobile", "enable_tests": False, "github_actions": False, "vscode": False}),
             ("vscode-extension", {"extension_type": "command", "bundler": "esbuild"}),
             ("vscode-extension", {"extension_type": "webview", "bundler": "esbuild"}),
             ("vscode-extension", {"extension_type": "treeview", "bundler": "tsc"}),

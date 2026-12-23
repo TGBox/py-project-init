@@ -1,0 +1,50 @@
+{% set cs_namespace = project_slug.replace('_', ' ').title().replace(' ', '') %}
+using Godot;
+
+namespace {{ cs_namespace }}.Core;
+
+/// <summary>
+/// Central game lifecycle autoload managing pause state and score updates.
+/// </summary>
+public partial class GameManager : Node
+{
+    [Signal]
+    public delegate void ScoreChangedEventHandler(int newScore);
+
+    [Signal]
+    public delegate void PauseToggledEventHandler(bool paused);
+
+    public GameState State { get; } = new();
+
+    public override void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event.IsActionPressed("pause"))
+        {
+            TogglePause();
+        }
+    }
+
+    public void AddScore(int points)
+    {
+        int updated = State.AddScore(points);
+        EmitSignal(SignalName.ScoreChanged, updated);
+    }
+
+    public void ResetScore()
+    {
+        State.ResetScore();
+        EmitSignal(SignalName.ScoreChanged, State.Score);
+    }
+
+    public void TogglePause()
+    {
+        bool paused = State.TogglePause();
+        GetTree().Paused = paused;
+        EmitSignal(SignalName.PauseToggled, paused);
+    }
+}

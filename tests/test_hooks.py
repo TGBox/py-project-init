@@ -1245,6 +1245,69 @@ class TestGitHooks(unittest.TestCase):
             tags = subprocess.check_output(["git", "tag"], cwd=proj, text=True)
             self.assertIn("v0.2.0", tags)
 
+    def test_post_commit_and_pre_push_godot_versioning_and_smart_tests(self):
+        """Verifies post-commit bumps config/version in project.godot and pre-push reads it and recognizes .gd changes."""
+        post_commit_hook = self.hooks_dir / "post-commit"
+        pre_push_hook = self.hooks_dir / "pre-push"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            proj = Path(temp_dir)
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.autotag", "true"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.renewtagonpush", "true"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.smarttests", "true"], cwd=proj, check=True)
+
+            (proj / "project.godot").write_text(
+                'config_version=5\n\n[application]\n\nconfig/name="GodotTest"\nconfig/version="0.1.0"\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "feat: initial godot setup"], cwd=proj, check=True)
+
+            env = {**os.environ, "GIT_HOOKS_FORCE_INTERACTIVE": "1"}
+            env.pop("GIT_HOOKS_NON_INTERACTIVE", None)
+            env.pop("CI", None)
+            res_pc = subprocess.run(
+                [self.bash, str(post_commit_hook)],
+                cwd=proj,
+                input="2\n",
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res_pc.returncode, 0, f"post-commit failed: {res_pc.stderr}")
+            godot_txt = (proj / "project.godot").read_text(encoding="utf-8")
+            self.assertIn('config/version="0.2.0"', godot_txt)
+            self.assertIn("## SemVer v0.2.0", (proj / "CHANGELOG.md").read_text(encoding="utf-8"))
+            tags_after_commit = subprocess.check_output(["git", "tag"], cwd=proj, text=True)
+            self.assertIn("v0.2.0", tags_after_commit)
+
+            # Switch to feature branch and push a .gd change to verify smart-test detection and tag renewal
+            subprocess.run(["git", "checkout", "-b", "feature/godot-ver"], cwd=proj, check=True)
+            (proj / "main.gd").write_text("extends Node\n", encoding="utf-8")
+            subprocess.run(["git", "add", "main.gd"], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "feat: add main script"], cwd=proj, check=True)
+            sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj, text=True).strip()
+            push_input = f"refs/heads/feature/godot-ver {sha} refs/heads/feature/godot-ver 0000000000000000000000000000000000000000\n"
+
+            res_pp = subprocess.run(
+                [self.bash, str(pre_push_hook), "origin", "https://example.com/repo.git"],
+                input=push_input,
+                cwd=proj,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res_pp.returncode, 0, f"pre-push failed: {res_pp.stderr}")
+            self.assertIn("Codedateien wurden verändert", res_pp.stdout)
+            self.assertIn("v0.2.0", res_pp.stdout)
+            tag_sha = subprocess.check_output(["git", "rev-list", "-n", "1", "v0.2.0"], cwd=proj, text=True).strip()
+            self.assertEqual(tag_sha, sha)
+
     def test_pre_commit_main_branch_guard_non_interactive_blocks_and_keeps_staged(self):
         """Verifies pre-commit blocks commits on main/master when pre-push protection is present and preserves staged files."""
         import shutil

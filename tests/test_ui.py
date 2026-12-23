@@ -144,6 +144,19 @@ class TestMainWindow(unittest.TestCase):
             self.assertEqual(unity_scripts.get("editor"), "Unity -projectPath .")
             self.assertIn("Unity -batchmode", unity_scripts.get("test"))
 
+        idx_godot = self.window.template_combo.findData("godot-game")
+        self.assertGreaterEqual(idx_godot, 0)
+        self.window.template_combo.setCurrentIndex(idx_godot)
+        godot_scripts = self.window._get_custom_scripts_dict()
+        self.assertEqual(godot_scripts.get("editor"), "godot --editor --path .")
+        self.assertEqual(godot_scripts.get("main"), "godot --path .")
+        self.assertEqual(godot_scripts.get("test"), "godot --headless --path . --script res://tests/run_tests.gd")
+        self.assertIn("--export-release", godot_scripts.get("build"))
+        self.assertTrue(self.window.agent_rule_checkboxes["godot_game_standards"].isChecked())
+        self.assertTrue(self.window.agent_skill_checkboxes["godot-scene-checker"].isChecked())
+        self.assertTrue(hasattr(self.window, "godot_btn"))
+        self.assertGreaterEqual(self.window.auto_open_combo.findData("godot"), 0)
+
         idx_vscode = self.window.template_combo.findData("vscode-extension")
         if idx_vscode >= 0:
             self.window.template_combo.setCurrentIndex(idx_vscode)

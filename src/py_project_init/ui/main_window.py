@@ -45,7 +45,7 @@ from py_project_init.ui.dialogs import (
     ToolInstallDialog,
 )
 
-CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake", "java", "adb"]
+CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake", "java", "adb", "godot"]
 _VALID_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
 APP_USER_MODEL_ID = "DaniBani.ProjectScaffolder"
 APP_ICON_FILENAME = "ProjectScaffolder.ico"
@@ -1150,6 +1150,11 @@ class MainWindow(QMainWindow):
         self.claude_web_btn.clicked.connect(self._open_in_claude_web)
         launcher_row2.addWidget(self.claude_web_btn)
 
+        self.godot_btn = QPushButton("🎮 Godot Editor")
+        self.godot_btn.setToolTip("Projekt im Godot Engine Editor öffnen")
+        self.godot_btn.clicked.connect(self._open_in_godot)
+        launcher_row2.addWidget(self.godot_btn)
+
         launcher_row3 = QHBoxLayout()
         launcher_row3.setSpacing(6)
 
@@ -1520,6 +1525,13 @@ class MainWindow(QMainWindow):
                 "format": "cargo fmt",
                 "lint": "cargo clippy",
             }
+        elif "godot" in t_id:
+            return {
+                "editor": "godot --editor --path .",
+                "main": "godot --path .",
+                "test": "godot --headless --path . --script res://tests/run_tests.gd",
+                "build": 'godot --headless --export-release "Windows Desktop" builds/game.exe',
+            }
         elif "go" in t_id or "go" in lang:
             return {
                 "main": "go run .",
@@ -1602,6 +1614,7 @@ class MainWindow(QMainWindow):
 
         recommended = self._get_recommended_scripts()
         descriptions = {
+            "editor": "Editor öffnen",
             "configure": "CMake konfigurieren",
             "dev": "Entwicklungsserver starten",
             "main": "App ausführen",
@@ -2529,6 +2542,9 @@ class MainWindow(QMainWindow):
     def _open_in_android_studio(self):
         self._execute_launch("android-studio", auto=False)
 
+    def _open_in_godot(self):
+        self._execute_launch("godot", auto=False)
+
     def _open_in_terminal(self):
         self._execute_launch("terminal", auto=False)
 
@@ -2592,11 +2608,11 @@ class MainWindow(QMainWindow):
             "<p>Ein modernes Werkzeug zur Initialisierung von Programmierprojekten mit Jinja2-Vorlagen.</p>"
             "<p><b>Funktionen:</b></p>"
             "<ul>"
-            "<li>Unterstützt Python (CLI, FastAPI, GUI, Game, TUI), Rust (CLI, GUI, Game), Node/TypeScript, Web, Ghostscript WASM, Go, C# (.NET/Unity), C++ (JUCE VST) und Android (Kotlin & Jetpack Compose)</li>"
+            "<li>Unterstützt Python (CLI, FastAPI, GUI, Game, TUI), Rust (CLI, GUI, Game), Node/TypeScript, Web, Ghostscript WASM, Go, C# (.NET/Unity), Godot 4 (GDScript/C#), C++ (JUCE VST) und Android (Kotlin & Jetpack Compose)</li>"
             "<li>Optimierte Pipeline: uv init → uv venv → git init mit Git-Hooks (SemVer, Conventional Commits)</li>"
             "<li>Modulare Generierung von Coding-Agent-Regeln und Skills (.agents/ & AGENTS.md)</li>"
             "<li>Interaktive Live-Vorschau: Virtuelle Dateistruktur und Syntax-Inhalte vor der Erstellung prüfen</li>"
-            "<li>IDE- & Quickstart-Launcher: Direktes Öffnen in Antigravity IDE, Android Studio, Claude Desktop, Claude.ai, VS Code, Cursor oder im Terminal</li>"
+            "<li>IDE- & Quickstart-Launcher: Direktes Öffnen in Antigravity IDE, Android Studio, Godot Editor, Claude Desktop, Claude.ai, VS Code, Cursor oder im Terminal</li>"
             "<li>Retrofit-Modus: Git-Hooks & Agent-Regeln nachträglich in bestehende Repos einbinden</li>"
             "<li>Vorlagen-Ersteller: Eigene Vorlagen direkt aus bestehenden Projekten ableiten</li>"
             "<li>Headless CLI-Modus (--list, --preview, --gui)</li>"
