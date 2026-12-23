@@ -1567,6 +1567,108 @@ class TestTemplateManager(unittest.TestCase):
                 self.assertIsNotNone(si)
                 self.assertEqual(si.wShowWindow, subprocess.SW_HIDE)
 
+    def test_pre_push_enables_main_commit_guard_and_agents_notice(self):
+        """Verifies pre-push configures main/master commit guard, logs hint, and documents branch protection in AGENTS.md."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / "guarded_app"
+            logs: list[str] = []
+            context = {
+                "project_name": "guarded-app",
+                "project_slug": "guarded_app",
+                "description": "Guarded branch test",
+                "language": "Keine",
+                "author": "Tester",
+                "author_email": "tester@example.com",
+                "license": "MIT",
+                "custom_scripts": {},
+                "enable_git_hooks": True,
+                "selected_git_hooks": ["pre-push", "pre-commit"],
+                "enable_agent_configs": True,
+                "selected_agent_rules": ["general_guidelines"],
+                "selected_agent_skills": ["code-review"],
+                "default_branch": "main",
+            }
+            problems = self.manager.generate(target, "empty-project", context, log_callback=logs.append)
+            self.assertEqual(problems, [])
+
+            self.assertEqual(
+                subprocess.check_output(["git", "config", "--get", "hooks.protectmaincommit"], cwd=target, text=True).strip(),
+                "true",
+            )
+            self.assertEqual(
+                subprocess.check_output(["git", "config", "--get", "hooks.precommitscans"], cwd=target, text=True).strip(),
+                "true",
+            )
+            combined_logs = "\n".join(logs)
+            self.assertIn("Pre-Push-Schutz", combined_logs)
+            self.assertIn("git switch -c", combined_logs)
+
+            agents_md = (target / "AGENTS.md").read_text(encoding="utf-8")
+            self.assertIn("Branch-Schutz aktiv", agents_md)
+            self._assert_markdownlint_compliant(agents_md)
+
+    def test_pre_push_without_pre_commit_installs_companion_guard(self):
+        """Verifies pre-push without pre-commit installs companion guard with scans disabled and includes it in preview."""
+        context = {
+            "project_name": "companion-guard-app",
+            "project_slug": "companion_guard_app",
+            "description": "Companion guard test",
+            "language": "Keine",
+            "author": "Tester",
+            "author_email": "tester@example.com",
+            "license": "MIT",
+            "custom_scripts": {},
+            "enable_git_hooks": True,
+            "selected_git_hooks": ["pre-push"],
+            "enable_agent_configs": False,
+            "default_branch": "main",
+        }
+        preview_files = self.manager.preview("empty-project", context)
+        self.assertIn(".git/hooks/pre-commit", preview_files)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / "companion_guard_app"
+            problems = self.manager.generate(target, "empty-project", context, log_callback=lambda _m: None)
+            self.assertEqual(problems, [])
+            self.assertTrue((target / ".git" / "hooks" / "pre-commit").exists())
+            self.assertEqual(
+                subprocess.check_output(["git", "config", "--get", "hooks.protectmaincommit"], cwd=target, text=True).strip(),
+                "true",
+            )
+            self.assertEqual(
+                subprocess.check_output(["git", "config", "--get", "hooks.precommitscans"], cwd=target, text=True).strip(),
+                "false",
+            )
+
+    def test_pre_commit_without_pre_push_disables_main_commit_guard(self):
+        """Verifies pre-commit without pre-push sets hooks.protectmaincommit=false and keeps scans enabled."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / "no_pre_push_app"
+            context = {
+                "project_name": "no-pre-push-app",
+                "project_slug": "no_pre_push_app",
+                "description": "No pre-push test",
+                "language": "Keine",
+                "author": "Tester",
+                "author_email": "tester@example.com",
+                "license": "MIT",
+                "custom_scripts": {},
+                "enable_git_hooks": True,
+                "selected_git_hooks": ["pre-commit"],
+                "enable_agent_configs": False,
+                "default_branch": "main",
+            }
+            problems = self.manager.generate(target, "empty-project", context, log_callback=lambda _m: None)
+            self.assertEqual(problems, [])
+            self.assertEqual(
+                subprocess.check_output(["git", "config", "--get", "hooks.protectmaincommit"], cwd=target, text=True).strip(),
+                "false",
+            )
+            self.assertEqual(
+                subprocess.check_output(["git", "config", "--get", "hooks.precommitscans"], cwd=target, text=True).strip(),
+                "true",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

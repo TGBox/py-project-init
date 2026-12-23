@@ -2,7 +2,9 @@
 
 ## SemVer v3.5.0
 
-- 2026-12-21 (0cb9999): fix: fix icon usage in window and task bar
+- 2026-12-23 (72a592f): feat: extend git hooks in templates so that commits on main are also already prohibited, if the branch is protected from direct pushes
+- 2026-12-21 (df575cb): Merge pull request #20 from TGBox/fix-icon-usage
+- 2026-12-21 (3a2ecc1): fix: fix icon usage in window and task bar
 
 ## SemVer v3.4.4
 

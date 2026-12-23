@@ -52,15 +52,15 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Sauberes Überschreiben von Dummy-Dateien durch die Jinja2-Vorlagen.
 - **Modulare Git-Hooks Integration (8 clientseitige Hooks):**
   - Feingranulare Auswahl in der UI für verfügbare Hooks aus dem Ordner `hooks/`:
-    - **`pre-commit` (Secret-, Size- & Meta-Scanner):** Blockiert versehentlich gestagte Secrets (`.env`, Private Keys, Android Keystores `*.jks`/`*.keystore`, `local.properties`), Dateien >10MB und prüft Unity `.meta`-Dateien-Integrität.
+    - **`pre-commit` (Branch-Schutz, Secret-, Size- & Meta-Scanner):** Warnt bzw. blockiert direkte Commits auf `main`/`master`, sobald der Pre-Push-Schutz aktiv ist (`hooks.protectmaincommit`; interaktive Bestätigung `[j/N]`, non-interaktiv Blockade mit Hinweis auf `git switch -c feature/<name>`), blockiert gestagte Secrets (`.env`, Private Keys, Android Keystores `*.jks`/`*.keystore`, `local.properties`), Dateien >10MB und prüft Unity `.meta`-Dateien-Integrität.
     - **`commit-msg` (Conventional Commits Linter):** Erzwingt standardisierte Commit-Nachrichten (`feat:`, `fix:`, `chore:`, `docs:`, etc.) mit Mindestlänge.
     - **`prepare-commit-msg` (Ticket-ID aus Branch):** Liest Ticket-Schlüssel aus Branch-Namen (z. B. `feature/PROJ-123` → `[PROJ-123]`) und stellt sie der Commit-Nachricht voran.
     - **`post-commit` (SemVer-Bump & Changelog-Generator):** Fragt nach SemVer-Bumps (Python, Node, Rust, Unity, CMake, Android/Gradle), pflegt `CHANGELOG.md` per Amend und setzt Git-Tags.
-    - **`post-checkout` (Dependency-Sync & Branch-Check):** Führt `uv sync` oder `npm install` aus, meldet geänderte Unity Packages (`manifest.json`) und warnt vor direkter Arbeit auf `main`.
+    - **`post-checkout` (Dependency-Sync & Branch-Check):** Führt `uv sync` oder `npm install` aus, meldet geänderte Unity Packages (`manifest.json`) und warnt verstärkt bei aktivem Pre-Push-Schutz vor `git add`/`git commit` direkt auf `main`/`master`.
     - **`post-merge` (Lockfile-Sync & .env-Vergleich):** Synchronisiert Abhängigkeiten nach Merges/Pulls, meldet Unity Package-Updates und warnt vor fehlenden Variablen aus `.env.example`.
     - **`pre-rebase` (Historien-Schutz):** Blockiert versehentliches Rebasen der Haupt-Branches (`main`/`master`).
     - **`pre-push` (Branch-Schutz & Erweiterte Push-Pipeline):**
-      - **Branch-Schutz:** Blockiert direkte Pushes auf `main`/`master`.
+      - **Branch-Schutz:** Blockiert direkte Pushes auf `main`/`master` und aktiviert begleitend den `pre-commit`-Schutz/Warnhinweis für Commits auf `main`/`master` (`hooks.protectmaincommit`; `pre-commit` wird dafür bei Bedarf automatisch mitinstalliert, wobei die Dateiscans über `hooks.precommitscans` getrennt steuerbar bleiben).
       - **Smarte Testausführung & benutzerdefinierter Testbefehl (`hooks.testcmd`):** Führt vor dem Push die Test-Suite aus (pytest, cargo, vitest, dotnet, unity, ctest, gradle) oder einen frei wählbaren Testbefehl. Über `hooks.smarttests` steuerbar (überspringt Tests bei reinen Doku-/Konfig-Änderungen).
       - **Automatische Tag-Erneuerung (`hooks.renewtagonpush`):** Aktualisiert und erzwingt das SemVer-Release-Tag (`vX.Y.Z`) auf `HEAD` vor dem Push, falls neue Commits existieren.
       - **Automatischer Exe-Build (`hooks.buildexe`):** Baut vor jedem Push ein Executable (automatisch via PyInstaller, Cargo, dotnet oder per individuellem Build-Befehl `hooks.buildcmd`).

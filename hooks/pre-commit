@@ -7,6 +7,96 @@ if [ "$GIT_CHANGELOG_RUNNING" = "1" ]; then
 fi
 
 # -----------------------------------------------------------------------------
+# 0. Main/Master branch commit protection (when pre-push protection is active)
+# -----------------------------------------------------------------------------
+PROTECT_MAIN_CFG=$(git config --bool hooks.protectmaincommit 2>/dev/null || echo "")
+PROTECT_MAIN_CFG="${PROTECT_MAIN_CFG%$'\r'}"
+PROTECT_MAIN="false"
+if [ "$PROTECT_MAIN_CFG" = "true" ]; then
+  PROTECT_MAIN="true"
+elif [ "$PROTECT_MAIN_CFG" = "false" ]; then
+  PROTECT_MAIN="false"
+else
+  HOOKS_DIR_CFG=$(git config core.hooksPath 2>/dev/null || echo "")
+  HOOKS_DIR_CFG="${HOOKS_DIR_CFG%$'\r'}"
+  if [ -n "$HOOKS_DIR_CFG" ]; then
+    PRE_PUSH_HOOK_PATH="${HOOKS_DIR_CFG%/}/pre-push"
+  else
+    PRE_PUSH_HOOK_PATH=$(git rev-parse --git-path hooks/pre-push 2>/dev/null || echo ".git/hooks/pre-push")
+    PRE_PUSH_HOOK_PATH="${PRE_PUSH_HOOK_PATH%$'\r'}"
+  fi
+  if [ -f "$PRE_PUSH_HOOK_PATH" ] && grep -Eq 'refs/heads/(main|master)' "$PRE_PUSH_HOOK_PATH" 2>/dev/null; then
+    PROTECT_MAIN="true"
+  fi
+fi
+
+CURRENT_BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || echo "")
+CURRENT_BRANCH="${CURRENT_BRANCH%$'\r'}"
+
+if [ "$PROTECT_MAIN" = "true" ] && { [ "$CURRENT_BRANCH" = "main" ] || [ "$CURRENT_BRANCH" = "master" ]; }; then
+  if [ "${GIT_ALLOW_MAIN_COMMIT:-0}" = "1" ]; then
+    echo "ℹ Hinweis: Direkter Commit auf '$CURRENT_BRANCH' explizit per GIT_ALLOW_MAIN_COMMIT=1 freigegeben." >&2
+  else
+    INTERACTIVE=0
+    if [ -z "$CI" ] && [ "${GIT_HOOKS_NON_INTERACTIVE:-0}" != "1" ]; then
+      if [ "${GIT_HOOKS_FORCE_INTERACTIVE:-0}" = "1" ]; then
+        INTERACTIVE=1
+      elif [ -t 0 ]; then
+        INTERACTIVE=1
+      elif [ -t 1 ] || [ -t 2 ]; then
+        if [ -e /dev/tty ] && exec < /dev/tty 2>/dev/null; then
+          INTERACTIVE=1
+        fi
+      fi
+    fi
+
+    if [ "$INTERACTIVE" = "1" ]; then
+      echo "----------------------------------------------------------------" >&2
+      echo "WARNUNG: Sie committen direkt auf den geschützten Branch '$CURRENT_BRANCH'!" >&2
+      echo "Ein aktiver Pre-Push-Hook blockiert direkte Pushes auf 'main'/'master'." >&2
+      echo "Commits auf '$CURRENT_BRANCH' werden daher später beim 'git push' Probleme verursachen." >&2
+      echo "Hinweis: Bereits mit 'git add' gestagte Dateien bleiben bei einem Branch-Wechsel erhalten:" >&2
+      echo "  git switch -c feature/<name>" >&2
+      echo "----------------------------------------------------------------" >&2
+      read -r -p "Trotzdem direkt auf '$CURRENT_BRANCH' committen? [j/N]: " MAIN_CHOICE || MAIN_CHOICE=""
+      MAIN_CHOICE="${MAIN_CHOICE%$'\r'}"
+      case "$MAIN_CHOICE" in
+        j|J|ja|JA|y|Y|yes|YES)
+          echo "Hinweis: Direkter Commit auf '$CURRENT_BRANCH' wurde ausdrücklich bestätigt." >&2
+          ;;
+        *)
+          echo "Commit auf '$CURRENT_BRANCH' abgebrochen. Wechseln Sie zuerst auf einen Feature-Branch (z. B. 'git switch -c feature/<name>'). Ihre mit 'git add' gestagten Dateien bleiben dabei erhalten." >&2
+          exit 1
+          ;;
+      esac
+    else
+      echo "----------------------------------------------------------------" >&2
+      echo "FEHLER: Direkter Commit auf '$CURRENT_BRANCH' wurde blockiert!" >&2
+      echo "Ein aktiver Pre-Push-Hook blockiert direkte Pushes auf 'main'/'master'." >&2
+      echo "Commits auf '$CURRENT_BRANCH' verursachen später beim 'git push' Probleme." >&2
+      echo "" >&2
+      echo "Ihre mit 'git add' gestagten Dateien bleiben erhalten. Wechseln Sie auf einen Feature-Branch:" >&2
+      echo "  git switch -c feature/<name>" >&2
+      echo "  git commit -m \"<typ>: <beschreibung>\"" >&2
+      echo "" >&2
+      echo "Absichtliche Ausnahme (nur wenn wirklich gewünscht):" >&2
+      echo "  • Interaktiv im Terminal ausführen und mit 'j' bestätigen" >&2
+      echo "  • Oder einmalig: GIT_ALLOW_MAIN_COMMIT=1 git commit ..." >&2
+      echo "  • Oder dauerhaft deaktivieren: git config hooks.protectmaincommit false" >&2
+      echo "----------------------------------------------------------------" >&2
+      exit 1
+    fi
+  fi
+fi
+
+# Optional bypass for secret/size/meta scans when pre-commit is installed only as main/master guard
+RUN_PRE_COMMIT_SCANS=$(git config --bool hooks.precommitscans 2>/dev/null || echo "true")
+RUN_PRE_COMMIT_SCANS="${RUN_PRE_COMMIT_SCANS%$'\r'}"
+if [ "$RUN_PRE_COMMIT_SCANS" != "true" ]; then
+  exit 0
+fi
+
+# -----------------------------------------------------------------------------
 # 1. Große Dateien blockieren (> 10 MB)
 # -----------------------------------------------------------------------------
 MAX_FILE_SIZE_KB=10240

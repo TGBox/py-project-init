@@ -1,6 +1,6 @@
 pre-commit:
   name: "Pre-Commit: Secret-, Size- & Meta-Scanner"
-  description: "Blockiert gestagte Secrets (.env/Keys), Dateien >10MB und prüft Unity .meta-Dateien-Integrität."
+  description: "Warnt/blockiert Commits auf main/master bei aktivem Pre-Push-Schutz, blockiert gestagte Secrets (.env/Keys), Dateien >10MB und prüft Unity .meta-Dateien-Integrität."
   default: true
 
 commit-msg:
@@ -35,5 +35,5 @@ pre-rebase:
 
 pre-push:
   name: "Pre-Push: Branch-Schutz, Markdown/JSON-Lint, Test-Gate, Build & Artefakt-Deploy"
-  description: "Blockiert direkte Pushes auf main/master, validiert Markdown- und JSON-Dateien (optional YAML/Lint-Gate), führt Tests aus (optional smart), erneuert Tags, baut optional Exes und synchronisiert Artefakte ins externe Repo."
+  description: "Blockiert direkte Pushes auf main/master (inkl. Pre-Commit-Warnung/Schutz auf main/master), validiert Markdown- und JSON-Dateien (optional YAML/Lint-Gate), führt Tests aus (optional smart), erneuert Tags, baut optional Exes und synchronisiert Artefakte ins externe Repo."
   default: true

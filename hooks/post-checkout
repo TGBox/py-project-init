@@ -7,9 +7,41 @@ IS_BRANCH_CHECKOUT="$3"
 # Nur bei echtem Branch-Checkout (1)
 if [ "$IS_BRANCH_CHECKOUT" = "1" ]; then
     BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || echo "")
+    BRANCH="${BRANCH%$'\r'}"
     if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "master" ]; then
-        echo "ℹ Hinweis: Sie befinden sich direkt auf dem Haupt-Branch '$BRANCH'."
-        echo "  Für neue Funktionen bitte einen Feature-Branch anlegen: git switch -c feature/..."
+        PROTECT_MAIN_CFG=$(git config --bool hooks.protectmaincommit 2>/dev/null || echo "")
+        PROTECT_MAIN_CFG="${PROTECT_MAIN_CFG%$'\r'}"
+        PROTECT_MAIN="false"
+        if [ "$PROTECT_MAIN_CFG" = "true" ]; then
+            PROTECT_MAIN="true"
+        elif [ "$PROTECT_MAIN_CFG" = "false" ]; then
+            PROTECT_MAIN="false"
+        else
+            HOOKS_DIR_CFG=$(git config core.hooksPath 2>/dev/null || echo "")
+            HOOKS_DIR_CFG="${HOOKS_DIR_CFG%$'\r'}"
+            if [ -n "$HOOKS_DIR_CFG" ]; then
+                PRE_PUSH_HOOK_PATH="${HOOKS_DIR_CFG%/}/pre-push"
+            else
+                PRE_PUSH_HOOK_PATH=$(git rev-parse --git-path hooks/pre-push 2>/dev/null || echo ".git/hooks/pre-push")
+                PRE_PUSH_HOOK_PATH="${PRE_PUSH_HOOK_PATH%$'\r'}"
+            fi
+            if [ -f "$PRE_PUSH_HOOK_PATH" ] && grep -Eq 'refs/heads/(main|master)' "$PRE_PUSH_HOOK_PATH" 2>/dev/null; then
+                PROTECT_MAIN="true"
+            fi
+        fi
+
+        if [ "$PROTECT_MAIN" = "true" ]; then
+            echo "----------------------------------------------------------------" >&2
+            echo "WARNUNG: Sie befinden sich auf dem geschützten Haupt-Branch '$BRANCH'!" >&2
+            echo "Ein aktiver Pre-Push-Hook blockiert direkte Pushes auf 'main'/'master'." >&2
+            echo "Änderungen auf '$BRANCH' per 'git add'/'git commit' verursachen später Probleme beim Push" >&2
+            echo "und werden vom Pre-Commit-Hook abgefangen." >&2
+            echo "Bitte erstellen Sie zuerst einen Feature-Branch: git switch -c feature/<name>" >&2
+            echo "----------------------------------------------------------------" >&2
+        else
+            echo "ℹ Hinweis: Sie befinden sich direkt auf dem Haupt-Branch '$BRANCH'."
+            echo "  Für neue Funktionen bitte einen Feature-Branch anlegen: git switch -c feature/..."
+        fi
     fi
 
     # Prüfen, ob Lockfiles sich zwischen PREV_HEAD und NEW_HEAD geändert haben
