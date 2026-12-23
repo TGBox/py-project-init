@@ -1,0 +1,33 @@
+extends Node
+
+## Central game lifecycle autoload managing pause state and score updates.
+
+signal score_changed(new_score: int)
+signal pause_toggled(paused: bool)
+
+var state: GameState = GameState.new()
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		toggle_pause()
+
+
+func add_score(points: int) -> void:
+	var updated: int = state.add_score(points)
+	score_changed.emit(updated)
+
+
+func reset_score() -> void:
+	state.reset_score()
+	score_changed.emit(state.score)
+
+
+func toggle_pause() -> void:
+	var paused: bool = state.toggle_pause()
+	get_tree().paused = paused
+	pause_toggled.emit(paused)

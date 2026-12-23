@@ -1,0 +1,60 @@
+{% set cs_namespace = project_slug.replace('_', ' ').title().replace(' ', '') %}
+using System.Numerics;
+using {{ cs_namespace }}.Core;
+using Xunit;
+
+namespace {{ cs_namespace }}.Tests;
+
+public sealed class GameStateTests
+{
+    [Fact]
+    public void InitialState_HasZeroScoreAndIsNotPaused()
+    {
+        var state = new GameState();
+
+        Assert.Equal(0, state.Score);
+        Assert.False(state.IsPaused);
+    }
+
+    [Fact]
+    public void AddScore_AndReset_BehavesCorrectly()
+    {
+        var state = new GameState();
+
+        state.AddScore(10);
+        state.AddScore(-5);
+        Assert.Equal(10, state.Score);
+
+        state.ResetScore();
+        Assert.Equal(0, state.Score);
+    }
+
+    [Fact]
+    public void TogglePause_SwitchesState()
+    {
+        var state = new GameState();
+
+        Assert.True(state.TogglePause());
+        Assert.False(state.TogglePause());
+    }
+
+    [Fact]
+    public void ComputeMovementStep_NormalizesDiagonalAndScalesByDelta()
+    {
+        Vector2 step = GameState.ComputeMovementStep(new Vector2(1f, 1f), 100f, 0.5f);
+
+        Assert.Equal(50f, step.Length(), precision: 4);
+    }
+
+    [Fact]
+    public void ClampPosition2D_ClampsToViewportBounds()
+    {
+        Vector2 clamped = GameState.ClampPosition2D(
+            new Vector2(-10f, 999f),
+            new Vector2(0f, 0f),
+            new Vector2(1280f, 720f)
+        );
+
+        Assert.Equal(new Vector2(0f, 720f), clamped);
+    }
+}

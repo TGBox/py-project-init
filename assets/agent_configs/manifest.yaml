@@ -107,6 +107,14 @@ rules:
     templates: ["unity-game"]
     default: true
 
+  - id: "godot_game_standards"
+    name: "Godot 4 Game Development Richtlinien"
+    description: "Godot 4 Best Practices: Szenen-Komposition, entkoppelter GameState, strikte GDScript-/C#-Typisierung, Delta-Time, Fenster- & Vollbildmodus (F11 / Alt+Enter) und Headless-Tests."
+    file: "rules/godot_game_standards.md"
+    languages: ["GDScript / C#", "GDScript", "C#"]
+    templates: ["godot-game"]
+    default: true
+
   - id: "cpp_juce_vst_standards"
     name: "C++ & JUCE VST-Plugin Richtlinien"
     description: "Echtzeitsichere Audio-Threads (processBlock ohne Allokationen/Locks), APVTS-Parameter & SmoothedValue, RAII-Editor-Lebenszyklus, CMake & Catch2."
@@ -133,7 +141,7 @@ skills:
 
   - id: "test-runner"
     name: "Test-Runner & Diagnose Skill"
-    description: "Automatisiertes Ausführen und Analysieren von Tests mit den passenden Werkzeugen des Projekts (pytest, cargo test, vitest, unity, ctest, gradle)."
+    description: "Automatisiertes Ausführen und Analysieren von Tests mit den passenden Werkzeugen des Projekts (pytest, cargo test, vitest, unity, godot, ctest, gradle)."
     folder: "skills/test-runner"
     languages: ["all"]
     default: true
@@ -144,4 +152,12 @@ skills:
     folder: "skills/unity-meta-checker"
     languages: ["C#"]
     templates: ["unity-game"]
+    default: true
+
+  - id: "godot-scene-checker"
+    name: "Godot Scene & Project Checker"
+    description: "Prüft Godot-4-Projekte auf gültige project.godot-Einträge, res://-Szenenpfade, Vollbild-Toggle, Git-Hygiene und C#-Projektkonsistenz."
+    folder: "skills/godot-scene-checker"
+    languages: ["GDScript / C#", "GDScript", "C#"]
+    templates: ["godot-game"]
     default: true

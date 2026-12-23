@@ -1,0 +1,52 @@
+name: Godot CI
+
+on:
+  push:
+    branches: ["main", "master", "develop"]
+  pull_request:
+    branches: ["main", "master"]
+
+jobs:
+{% if scripting_language == 'csharp' %}
+  dotnet-build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore "{{ project_name }}.sln"
+
+      - name: Build solution
+        run: dotnet build "{{ project_name }}.sln" --no-restore --configuration Debug
+{% if enable_tests %}
+
+      - name: Run xUnit tests
+        run: dotnet test "tests/csharp/{{ project_name }}.Tests.csproj" --no-build --configuration Debug --verbosity normal
+{% endif %}
+{% else %}
+  godot-check-and-test:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:{{ godot_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Import project resources
+        run: godot --headless --editor --quit --path .
+{% if enable_tests %}
+
+      - name: Run headless tests
+        run: godot --headless --path . --script res://tests/run_tests.gd
+{% endif %}
+{% endif %}

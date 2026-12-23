@@ -1,0 +1,54 @@
+{% set cs_namespace = project_slug.replace('_', ' ').title().replace(' ', '') %}
+using Godot;
+using {{ cs_namespace }}.Core;
+
+namespace {{ cs_namespace }};
+
+/// <summary>
+/// Connects autoload signals to the German HUD overlay.
+/// </summary>
+{% if dimension == '3d' %}
+public partial class Main : Node3D
+{% else %}
+public partial class Main : Node2D
+{% endif %}
+{
+    private Label? _statusLabel;
+    private GameManager? _gameManager;
+    private ScreenModeController? _screenModeController;
+
+    public override void _Ready()
+    {
+        _statusLabel = GetNode<Label>("HUD/MarginContainer/StatusLabel");
+        _gameManager = GetNode<GameManager>("/root/GameManager");
+        _screenModeController = GetNode<ScreenModeController>("/root/ScreenModeController");
+
+        _gameManager.ScoreChanged += OnScoreChanged;
+        _gameManager.PauseToggled += OnPauseToggled;
+        _screenModeController.ScreenModeChanged += OnScreenModeChanged;
+
+        UpdateHud();
+    }
+
+    private void OnScoreChanged(int newScore) => UpdateHud();
+
+    private void OnPauseToggled(bool paused) => UpdateHud();
+
+    private void OnScreenModeChanged(bool isFullscreen) => UpdateHud();
+
+    private void UpdateHud()
+    {
+        if (_statusLabel is null || _gameManager is null || _screenModeController is null)
+        {
+            return;
+        }
+
+        string modeText = _screenModeController.IsFullscreen() ? "Vollbild" : "Fenster";
+        string pauseText = _gameManager.State.IsPaused ? "Pausiert" : "Läuft";
+        _statusLabel.Text =
+            "{{ project_name }}\n"
+            + "Bewegung: WASD / Pfeiltasten\n"
+            + $"Vollbild / Fenster: F11 oder Alt+Enter ({modeText})\n"
+            + $"Pause: Esc ({pauseText}) | Punkte: {_gameManager.State.Score}";
+    }
+}

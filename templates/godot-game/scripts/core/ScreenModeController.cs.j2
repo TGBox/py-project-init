@@ -1,0 +1,94 @@
+{% set cs_namespace = project_slug.replace('_', ' ').title().replace(' ', '') %}
+using Godot;
+
+namespace {{ cs_namespace }}.Core;
+
+/// <summary>
+/// Manages switching between windowed and fullscreen mode (F11 / Alt+Enter).
+/// </summary>
+public partial class ScreenModeController : Node
+{
+    [Signal]
+    public delegate void ScreenModeChangedEventHandler(bool isFullscreen);
+
+    private static readonly Vector2I DefaultWindowSize = new(1280, 720);
+
+    private Vector2I _windowedSize = DefaultWindowSize;
+    private Vector2I _windowedPosition = Vector2I.Zero;
+    private bool _hasWindowedPosition;
+
+    public override void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+        if (DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Windowed)
+        {
+            RememberWindowGeometry();
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event.IsActionPressed("toggle_fullscreen"))
+        {
+            ToggleFullscreen();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (@event is InputEventKey keyEvent && keyEvent.Pressed && !keyEvent.Echo)
+        {
+            bool isF11 = keyEvent.Keycode == Key.F11;
+            bool isAltEnter = (keyEvent.Keycode == Key.Enter || keyEvent.Keycode == Key.KpEnter) && keyEvent.AltPressed;
+            if (isF11 || isAltEnter)
+            {
+                ToggleFullscreen();
+                GetViewport().SetInputAsHandled();
+            }
+        }
+    }
+
+    public bool IsFullscreen()
+    {
+        DisplayServer.WindowMode mode = DisplayServer.WindowGetMode();
+        return mode == DisplayServer.WindowMode.Fullscreen
+            || mode == DisplayServer.WindowMode.ExclusiveFullscreen;
+    }
+
+    public void ToggleFullscreen()
+    {
+        SetFullscreen(!IsFullscreen());
+    }
+
+    public void SetFullscreen(bool enabled)
+    {
+        if (enabled)
+        {
+            if (!IsFullscreen())
+            {
+                RememberWindowGeometry();
+            }
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+        }
+        else
+        {
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            DisplayServer.WindowSetSize(_windowedSize);
+            if (_hasWindowedPosition)
+            {
+                DisplayServer.WindowSetPosition(_windowedPosition);
+            }
+        }
+        EmitSignal(SignalName.ScreenModeChanged, enabled);
+    }
+
+    private void RememberWindowGeometry()
+    {
+        Vector2I currentSize = DisplayServer.WindowGetSize();
+        if (currentSize.X > 0 && currentSize.Y > 0)
+        {
+            _windowedSize = currentSize;
+        }
+        _windowedPosition = DisplayServer.WindowGetPosition();
+        _hasWindowedPosition = true;
+    }
+}

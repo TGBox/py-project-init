@@ -25,6 +25,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 - **IDE- & Quickstart-Launcher:**
   - Nach erfolgreicher Projekterstellung stehen 1-Klick-Buttons zur Verfügung:
     - **📱 Android Studio:** Öffnet das Projekt direkt in Android Studio (`studio64.exe` / `studio`).
+    - **🎮 Godot Editor:** Öffnet das Projekt direkt im Godot Engine Editor (`godot --editor --path <zielordner>`).
     - **💻 VS Code:** Öffnet das Projekt direkt in Visual Studio Code (`code <zielordner>`).
     - **⚡ Cursor:** Öffnet das Projekt im AI-Editor Cursor (`cursor <zielordner>`).
     - **🖥 Terminal:** Öffnet ein Terminalfenster direkt im Projektordner (Windows Terminal, PowerShell oder Shell).
@@ -44,7 +45,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Bereits existierende Repositories mit Commits werden geschützt und nicht überschrieben. Leere Repositories werden wiederverwendet.
 - **Headless CLI-Modus:**
   - Vollständige Steuerung über die Kommandozeile für Scripting und CI/CD ohne GUI-Zwang.
-- **System-Tool-Prüfung & 1-Klick-Installation:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`, `cmake`, `java`, `adb`) im System-PATH. Fehlende (rot markierte) Werkzeuge lassen sich per Klick direkt über Paketmanager (`winget`, `Scoop`, `Chocolatey`, `Homebrew`, `APT`/`DNF`) oder die offizielle Download-Seite installieren – inklusive automatischer `PATH`-Aktualisierung.
+- **System-Tool-Prüfung & 1-Klick-Installation:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`, `cmake`, `java`, `adb`, `godot`) im System-PATH. Fehlende (rot markierte) Werkzeuge lassen sich per Klick direkt über Paketmanager (`winget`, `Scoop`, `Chocolatey`, `Homebrew`, `APT`/`DNF`) oder die offizielle Download-Seite installieren – inklusive automatischer `PATH`-Aktualisierung.
 - **Echtzeit-Validierung:** Sofortige Prüfung des Projektnamens auf Konventionen (nur Buchstaben, Ziffern, `-` und `_`, muss mit einem Buchstaben beginnen).
 - **Optimierte Pipeline (`uv init` → `uv venv` → `git init`):**
   - Deklarative `pre_init`-Hooks in `template.yaml` (z. B. automatisches `uv init` und `uv venv`).
@@ -55,13 +56,13 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
     - **`pre-commit` (Branch-Schutz, Secret-, Size- & Meta-Scanner):** Warnt bzw. blockiert direkte Commits auf `main`/`master`, sobald der Pre-Push-Schutz aktiv ist (`hooks.protectmaincommit`; interaktive Bestätigung `[j/N]`, non-interaktiv Blockade mit Hinweis auf `git switch -c feature/<name>`), blockiert gestagte Secrets (`.env`, Private Keys, Android Keystores `*.jks`/`*.keystore`, `local.properties`), Dateien >10MB und prüft Unity `.meta`-Dateien-Integrität.
     - **`commit-msg` (Conventional Commits Linter):** Erzwingt standardisierte Commit-Nachrichten (`feat:`, `fix:`, `chore:`, `docs:`, etc.) mit Mindestlänge.
     - **`prepare-commit-msg` (Ticket-ID aus Branch):** Liest Ticket-Schlüssel aus Branch-Namen (z. B. `feature/PROJ-123` → `[PROJ-123]`) und stellt sie der Commit-Nachricht voran.
-    - **`post-commit` (SemVer-Bump & Changelog-Generator):** Fragt nach SemVer-Bumps (Python, Node, Rust, Unity, CMake, Android/Gradle), pflegt `CHANGELOG.md` per Amend und setzt Git-Tags.
+    - **`post-commit` (SemVer-Bump & Changelog-Generator):** Fragt nach SemVer-Bumps (Python, Node, Rust, Unity, Godot, CMake, Android/Gradle), pflegt `CHANGELOG.md` per Amend und setzt Git-Tags.
     - **`post-checkout` (Dependency-Sync & Branch-Check):** Führt `uv sync` oder `npm install` aus, meldet geänderte Unity Packages (`manifest.json`) und warnt verstärkt bei aktivem Pre-Push-Schutz vor `git add`/`git commit` direkt auf `main`/`master`.
     - **`post-merge` (Lockfile-Sync & .env-Vergleich):** Synchronisiert Abhängigkeiten nach Merges/Pulls, meldet Unity Package-Updates und warnt vor fehlenden Variablen aus `.env.example`.
     - **`pre-rebase` (Historien-Schutz):** Blockiert versehentliches Rebasen der Haupt-Branches (`main`/`master`).
     - **`pre-push` (Branch-Schutz & Erweiterte Push-Pipeline):**
       - **Branch-Schutz:** Blockiert direkte Pushes auf `main`/`master` und aktiviert begleitend den `pre-commit`-Schutz/Warnhinweis für Commits auf `main`/`master` (`hooks.protectmaincommit`; `pre-commit` wird dafür bei Bedarf automatisch mitinstalliert, wobei die Dateiscans über `hooks.precommitscans` getrennt steuerbar bleiben).
-      - **Smarte Testausführung & benutzerdefinierter Testbefehl (`hooks.testcmd`):** Führt vor dem Push die Test-Suite aus (pytest, cargo, vitest, dotnet, unity, ctest, gradle) oder einen frei wählbaren Testbefehl. Über `hooks.smarttests` steuerbar (überspringt Tests bei reinen Doku-/Konfig-Änderungen).
+      - **Smarte Testausführung & benutzerdefinierter Testbefehl (`hooks.testcmd`):** Führt vor dem Push die Test-Suite aus (pytest, cargo, vitest, dotnet, unity, godot, ctest, gradle) oder einen frei wählbaren Testbefehl. Über `hooks.smarttests` steuerbar (überspringt Tests bei reinen Doku-/Konfig-Änderungen).
       - **Automatische Tag-Erneuerung (`hooks.renewtagonpush`):** Aktualisiert und erzwingt das SemVer-Release-Tag (`vX.Y.Z`) auf `HEAD` vor dem Push, falls neue Commits existieren.
       - **Automatischer Exe-Build (`hooks.buildexe`):** Baut vor jedem Push ein Executable (automatisch via PyInstaller, Cargo, dotnet oder per individuellem Build-Befehl `hooks.buildcmd`).
       - **Artefakt-Deployment ins externe Repo (`hooks.deployartifact`):** Kopiert und synchronisiert die erstellten Release-Artefakte automatisch in ein separates Git-Repository (z. B. Releases-Repo).
@@ -98,6 +99,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 | **Go Anwendung** | Go (Go 1.23+) | Go Modules (`go.mod`), Architekturtyp (**CLI-Tool** mit Flags oder **REST API Service** mit `go-chi/chi`), Unit-Tests, optionale GitHub Actions CI & Multi-Stage Distroless Dockerfile |
 | **.NET C# Anwendung** | C# (.NET 8 / 9) | Moderner .NET-Stack, Projekttyp (**Web API / Minimal API**, **CLI-Konsole** oder **Avalonia XAML Desktop UI** mit Vollbildmodus), xUnit-Tests, optionale GitHub Actions CI & Multi-Stage Dockerfile |
 | **Unity C# Game** | C# (Unity Engine) | Saubere Projektstruktur, Unity 6 (LTS) oder 2022.3 LTS, URP oder Built-in, 2D/3D, GameManager, Fenster- & Vollbildmodus (`F11`), Input System, EditMode/PlayMode Tests, Git LFS & `.meta`-Prüfung, optionale GitHub Actions CI |
+| **Godot 4 Game** | GDScript / C# (Godot Engine 4) | Godot 4.4 / 4.3, Wahl zwischen **GDScript** und **C# (.NET 8, Godot Mono)**, 2D/3D, Renderer-Wahl (`Forward+`, `Mobile`, `Compatibility`), entkoppelte Spiellogik (`GameState`), `GameManager`, `ScreenModeController` (`F11` / `Alt+Enter`), Headless-Testrunner / xUnit, Git LFS, VS Code & GitHub Actions CI |
 | **C++ JUCE VST Plugin** | C++ (JUCE 8 / CMake) | Audio-Effekt, Synthesizer oder MIDI-FX für VST3 / AU / Standalone, APVTS-Parameter, echtzeitsichere DSP-Pipeline, Catch2 Unit-Tests, `.clang-format`, VS Code CMake-Setup & Cross-Platform GitHub Actions CI |
 | **Android App (Kotlin & Compose)** | Kotlin (Android / Gradle KTS) | Native Android-App mit Jetpack Compose (Material 3), Gradle Kotlin DSL & Version Catalog, Architekturwahl (Navigation + MVVM, Bottom-Nav, Single-Screen), konfigurierbare `package_prefix`/`minSdk`/`targetSdk`, optional Hilt/Koin DI, Room DB, Retrofit + Serialization, Unit-/Compose-UI-Tests & GitHub Actions CI |
 | **Node/TypeScript** | TypeScript (npm / Node.js) | Modernes TS-Setup, Vitest, optionale GitHub Actions CI & Dockerfile |

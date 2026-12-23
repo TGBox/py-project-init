@@ -1,0 +1,10 @@
+{% set cs_namespace = project_slug.replace('_', ' ').title().replace(' ', '') %}
+<Project Sdk="Godot.NET.Sdk/{{ godot_version }}.0">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <RootNamespace>{{ cs_namespace }}</RootNamespace>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

@@ -88,6 +88,12 @@ POST_CREATE_TARGETS: tuple[LaunchTarget, ...] = (
         tooltip="Öffnet den neuen Projektordner in Android Studio.",
     ),
     LaunchTarget(
+        id="godot",
+        label="🎮 Godot Editor",
+        short_label="Godot Editor",
+        tooltip="Öffnet den neuen Projektordner im Godot Engine Editor.",
+    ),
+    LaunchTarget(
         id="terminal",
         label="🖥 Terminal",
         short_label="Terminal",
@@ -107,6 +113,7 @@ CLI_OPEN_CHOICES: tuple[str, ...] = (
     "vscode",
     "cursor",
     "android-studio",
+    "godot",
     "terminal",
 )
 
@@ -221,6 +228,62 @@ def find_android_studio_executable() -> str | None:
             Path("/opt/android-studio/bin/studio"),
             Path("/usr/local/android-studio/bin/studio.sh"),
             Path.home() / ".local" / "share" / "JetBrains" / "Toolbox" / "scripts" / "studio",
+        ]
+        for candidate in linux_candidates:
+            if candidate.is_file():
+                return str(candidate)
+
+    return None
+
+
+def find_godot_executable() -> str | None:
+    """Finds the Godot Engine 4 executable across platforms, preferring GUI binaries on Windows."""
+    if sys.platform == "win32":
+        candidates = ["godot4.exe", "godot.exe", "godot4", "godot"]
+    else:
+        candidates = ["godot4", "godot"]
+
+    for name in candidates:
+        found = shutil.which(name)
+        if found:
+            return _resolve_windows_wrapper_exe(found, "godot.exe")
+
+    if sys.platform == "win32":
+        fallback_dirs = [
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Godot",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links",
+            Path(os.environ.get("ProgramFiles", "")) / "Godot",
+            Path.home() / "scoop" / "shims",
+        ]
+        for folder in fallback_dirs:
+            if not str(folder) or not folder.is_dir():
+                continue
+            for exact_name in ("godot4.exe", "godot.exe"):
+                candidate = folder / exact_name
+                if candidate.is_file():
+                    return str(candidate)
+            matches = sorted(p for p in folder.glob("Godot*.exe") if p.is_file())
+            if matches:
+                gui_matches = [p for p in matches if "console" not in p.stem.lower()]
+                return str(gui_matches[0] if gui_matches else matches[0])
+    elif sys.platform == "darwin":
+        mac_candidates = [
+            Path("/Applications/Godot.app/Contents/MacOS/Godot"),
+            Path("/Applications/Godot_mono.app/Contents/MacOS/Godot"),
+            Path.home() / "Applications/Godot.app/Contents/MacOS/Godot",
+            Path.home() / "Applications/Godot_mono.app/Contents/MacOS/Godot",
+        ]
+        for candidate in mac_candidates:
+            if candidate.is_file():
+                return str(candidate)
+    else:
+        linux_candidates = [
+            Path("/usr/bin/godot4"),
+            Path("/usr/bin/godot"),
+            Path("/usr/local/bin/godot4"),
+            Path("/usr/local/bin/godot"),
+            Path.home() / ".local" / "bin" / "godot4",
+            Path.home() / ".local" / "bin" / "godot",
         ]
         for candidate in linux_candidates:
             if candidate.is_file():
@@ -530,6 +593,26 @@ def open_in_android_studio(target_dir: Path) -> LaunchResult:
         return LaunchResult(False, f"Konnte Android Studio nicht starten: {exc}")
 
 
+def open_in_godot(target_dir: Path) -> LaunchResult:
+    """Opens the project directory in the Godot Engine editor."""
+    invalid = _validate_target_dir(target_dir)
+    if invalid:
+        return invalid
+    executable = find_godot_executable()
+    if not executable:
+        return LaunchResult(
+            False,
+            "Godot Engine wurde nicht gefunden. Bitte installieren Sie Godot 4 "
+            "oder fügen Sie 'godot' / 'godot4' zum PATH hinzu.",
+        )
+    try:
+        resolved = str(target_dir.resolve())
+        _popen_gui_or_cli(executable, ["--editor", "--path", resolved])
+        return LaunchResult(True, "Im Godot Editor geöffnet.", resolved)
+    except Exception as exc:
+        return LaunchResult(False, f"Konnte Godot Editor nicht starten: {exc}")
+
+
 def open_in_terminal(target_dir: Path) -> LaunchResult:
     """Opens a terminal session in the project directory."""
     invalid = _validate_target_dir(target_dir)
@@ -597,6 +680,8 @@ def launch_project(
         return open_in_cursor(target_dir)
     if normalized == "android-studio":
         return open_in_android_studio(target_dir)
+    if normalized == "godot":
+        return open_in_godot(target_dir)
     if normalized == "terminal":
         return open_in_terminal(target_dir)
     return LaunchResult(False, f"Unbekanntes Ziel: '{target}'.")

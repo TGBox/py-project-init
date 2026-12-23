@@ -80,8 +80,16 @@ class TestToolInstaller(unittest.TestCase):
         self.assertEqual([m.id for m in methods_adb], ["scoop"])
         self.assertEqual(methods_adb[0].command, ["scoop", "install", "adb"])
 
+        methods_godot_win = get_available_install_methods(
+            "godot",
+            platform="win32",
+            which_fn=lambda name: f"C:\\bin\\{name}.exe" if name in {"winget", "scoop", "choco"} else None,
+        )
+        self.assertEqual([m.id for m in methods_godot_win], ["winget", "scoop", "choco"])
+        self.assertIn("GodotEngine.GodotEngine", methods_godot_win[0].command)
+
     def test_available_methods_macos_and_linux_and_empty(self):
-        """Verifies Homebrew on macOS, APT on Linux, and empty list when no manager exists."""
+        """Verifies Homebrew on macOS, APT/DNF on Linux, and empty list when no manager exists."""
         mac_methods = get_available_install_methods(
             "go",
             platform="darwin",
@@ -90,6 +98,14 @@ class TestToolInstaller(unittest.TestCase):
         self.assertEqual([m.id for m in mac_methods], ["brew"])
         self.assertEqual(mac_methods[0].command, ["brew", "install", "go"])
 
+        mac_godot = get_available_install_methods(
+            "godot",
+            platform="darwin",
+            which_fn=lambda name: "/opt/homebrew/bin/brew" if name == "brew" else None,
+        )
+        self.assertEqual([m.id for m in mac_godot], ["brew"])
+        self.assertEqual(mac_godot[0].command, ["brew", "install", "godot"])
+
         linux_methods = get_available_install_methods(
             "cmake",
             platform="linux",
@@ -97,6 +113,14 @@ class TestToolInstaller(unittest.TestCase):
         )
         self.assertEqual([m.id for m in linux_methods], ["apt"])
         self.assertEqual(linux_methods[0].command, ["sudo", "apt-get", "install", "-y", "cmake"])
+
+        linux_godot = get_available_install_methods(
+            "godot",
+            platform="linux",
+            which_fn=lambda name: f"/usr/bin/{name}" if name in {"dnf", "apt-get", "sudo"} else None,
+        )
+        self.assertEqual([m.id for m in linux_godot], ["dnf"])
+        self.assertEqual(linux_godot[0].command, ["sudo", "dnf", "install", "-y", "godot"])
 
         none_methods = get_available_install_methods(
             "go",
