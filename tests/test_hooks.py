@@ -1245,6 +1245,243 @@ class TestGitHooks(unittest.TestCase):
             tags = subprocess.check_output(["git", "tag"], cwd=proj, text=True)
             self.assertIn("v0.2.0", tags)
 
+    def test_pre_commit_main_branch_guard_non_interactive_blocks_and_keeps_staged(self):
+        """Verifies pre-commit blocks commits on main/master when pre-push protection is present and preserves staged files."""
+        import shutil
+        for branch_name in ("main", "master"):
+            with self.subTest(branch=branch_name), tempfile.TemporaryDirectory() as temp_dir:
+                proj = Path(temp_dir)
+                subprocess.run(["git", "init", "-b", branch_name], cwd=proj, check=True, capture_output=True)
+                subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+                subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+
+                hooks_dir = proj / ".git" / "hooks"
+                shutil.copy2(self.hooks_dir / "pre-commit", hooks_dir / "pre-commit")
+                shutil.copy2(self.hooks_dir / "pre-push", hooks_dir / "pre-push")
+
+                (proj / "note.txt").write_text("hello\n", encoding="utf-8")
+                subprocess.run(["git", "add", "note.txt"], cwd=proj, check=True)
+
+                env = os.environ.copy()
+                env["GIT_HOOKS_NON_INTERACTIVE"] = "1"
+                env.pop("GIT_ALLOW_MAIN_COMMIT", None)
+
+                res_blocked = subprocess.run(
+                    ["git", "commit", "-m", "feat: direct commit on protected branch"],
+                    cwd=proj,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                self.assertNotEqual(res_blocked.returncode, 0)
+                self.assertIn("Pre-Push-Hook", res_blocked.stderr)
+                self.assertIn(branch_name, res_blocked.stderr)
+                self.assertIn("git switch -c", res_blocked.stderr)
+
+                # Staged files remain intact so switching branches keeps them staged
+                staged = subprocess.check_output(
+                    ["git", "diff", "--cached", "--name-only"],
+                    cwd=proj,
+                    text=True,
+                ).strip()
+                self.assertEqual(staged, "note.txt")
+
+                # Switching to a feature branch allows committing the staged file cleanly
+                subprocess.run(["git", "switch", "-c", "feature/test-branch"], cwd=proj, check=True, capture_output=True)
+                res_feat = subprocess.run(
+                    ["git", "commit", "-m", "feat: commit on feature branch"],
+                    cwd=proj,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                self.assertEqual(res_feat.returncode, 0, f"Feature branch commit failed: {res_feat.stderr}")
+
+    def test_pre_commit_main_branch_guard_interactive_confirm_and_abort(self):
+        """Verifies interactive warning/confirmation on main and override/disable options."""
+        import shutil
+        with tempfile.TemporaryDirectory() as temp_dir:
+            proj = Path(temp_dir)
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.protectmaincommit", "true"], cwd=proj, check=True)
+
+            hooks_dir = proj / ".git" / "hooks"
+            shutil.copy2(self.hooks_dir / "pre-commit", hooks_dir / "pre-commit")
+            shutil.copy2(self.hooks_dir / "pre-push", hooks_dir / "pre-push")
+
+            (proj / "app.txt").write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "app.txt"], cwd=proj, check=True)
+
+            env_int = os.environ.copy()
+            env_int["GIT_HOOKS_FORCE_INTERACTIVE"] = "1"
+            env_int.pop("GIT_HOOKS_NON_INTERACTIVE", None)
+            env_int.pop("CI", None)
+            env_int.pop("GIT_ALLOW_MAIN_COMMIT", None)
+
+            # 1. Default (Enter) aborts safely
+            res_default = subprocess.run(
+                [self.bash, str(hooks_dir / "pre-commit")],
+                cwd=proj,
+                input="\n",
+                env=env_int,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertNotEqual(res_default.returncode, 0)
+            self.assertIn("WARNUNG", res_default.stderr)
+            self.assertIn("abgebrochen", res_default.stderr)
+            staged = subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=proj, text=True).strip()
+            self.assertEqual(staged, "app.txt")
+
+            # 2. Explicit 'n' aborts
+            res_no = subprocess.run(
+                [self.bash, str(hooks_dir / "pre-commit")],
+                cwd=proj,
+                input="n\n",
+                env=env_int,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertNotEqual(res_no.returncode, 0)
+            self.assertIn("WARNUNG", res_no.stderr)
+
+            # 3. Explicit 'j' confirms and allows commit
+            res_yes = subprocess.run(
+                [self.bash, str(hooks_dir / "pre-commit")],
+                cwd=proj,
+                input="j\n",
+                env=env_int,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res_yes.returncode, 0, f"Interactive confirm failed: {res_yes.stderr}")
+            self.assertIn("WARNUNG", res_yes.stderr)
+            self.assertIn("ausdrücklich bestätigt", res_yes.stderr)
+
+            # 4. Non-interactive override via GIT_ALLOW_MAIN_COMMIT=1 succeeds
+            env_override = os.environ.copy()
+            env_override["GIT_HOOKS_NON_INTERACTIVE"] = "1"
+            env_override["GIT_ALLOW_MAIN_COMMIT"] = "1"
+            res_override = subprocess.run(
+                [self.bash, str(hooks_dir / "pre-commit")],
+                cwd=proj,
+                env=env_override,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res_override.returncode, 0, f"Override failed: {res_override.stderr}")
+            self.assertIn("GIT_ALLOW_MAIN_COMMIT=1", res_override.stderr)
+
+            # 5. Explicitly disabling hooks.protectmaincommit disables guard even with pre-push installed
+            subprocess.run(["git", "config", "hooks.protectmaincommit", "false"], cwd=proj, check=True)
+            env_nonint = os.environ.copy()
+            env_nonint["GIT_HOOKS_NON_INTERACTIVE"] = "1"
+            env_nonint.pop("GIT_ALLOW_MAIN_COMMIT", None)
+            res_disabled = subprocess.run(
+                [self.bash, str(hooks_dir / "pre-commit")],
+                cwd=proj,
+                env=env_nonint,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res_disabled.returncode, 0, f"Disabled guard failed: {res_disabled.stderr}")
+
+    def test_pre_commit_guard_only_mode_skips_scans(self):
+        """Verifies guard-only mode (hooks.precommitscans=false) still protects main but skips scans on feature branches."""
+        import shutil
+        with tempfile.TemporaryDirectory() as temp_dir:
+            proj = Path(temp_dir)
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.protectmaincommit", "true"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.precommitscans", "false"], cwd=proj, check=True)
+
+            hooks_dir = proj / ".git" / "hooks"
+            shutil.copy2(self.hooks_dir / "pre-commit", hooks_dir / "pre-commit")
+            shutil.copy2(self.hooks_dir / "pre-push", hooks_dir / "pre-push")
+
+            (proj / ".env").write_text("SECRET=123\n", encoding="utf-8")
+            subprocess.run(["git", "add", ".env"], cwd=proj, check=True)
+
+            env = os.environ.copy()
+            env["GIT_HOOKS_NON_INTERACTIVE"] = "1"
+
+            # On main: still blocked by main/master guard
+            res_main = subprocess.run(
+                [self.bash, str(hooks_dir / "pre-commit")],
+                cwd=proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertNotEqual(res_main.returncode, 0)
+            self.assertIn("main", res_main.stderr)
+
+            # On feature branch: succeeds because scans are disabled
+            subprocess.run(["git", "switch", "-c", "feature/guard-only"], cwd=proj, check=True, capture_output=True)
+            res_feat = subprocess.run(
+                [self.bash, str(hooks_dir / "pre-commit")],
+                cwd=proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res_feat.returncode, 0, f"Guard-only mode should skip .env scan on feature branch: {res_feat.stderr}")
+
+    def test_post_checkout_warns_about_pre_push_on_main(self):
+        """Verifies post-checkout emits a strong warning when checking out main with active pre-push protection."""
+        import shutil
+        with tempfile.TemporaryDirectory() as temp_dir:
+            proj = Path(temp_dir)
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+
+            (proj / "README.md").write_text("# Test\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "chore: initial"], cwd=proj, check=True, capture_output=True)
+
+            hooks_dir = proj / ".git" / "hooks"
+            shutil.copy2(self.hooks_dir / "post-checkout", hooks_dir / "post-checkout")
+            shutil.copy2(self.hooks_dir / "pre-push", hooks_dir / "pre-push")
+
+            subprocess.run(["git", "checkout", "-b", "feature/tmp"], cwd=proj, check=True, capture_output=True)
+            res = subprocess.run(
+                ["git", "checkout", "main"],
+                cwd=proj,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res.returncode, 0, f"Checkout main failed: {res.stderr}")
+            combined = res.stdout + res.stderr
+            self.assertIn("WARNUNG", combined)
+            self.assertIn("Pre-Push-Hook", combined)
+            self.assertIn("git add", combined)
+            self.assertIn("git commit", combined)
+
 
 if __name__ == "__main__":
     unittest.main()

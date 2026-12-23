@@ -255,6 +255,10 @@ class TemplateManager:
             )
 
         # 4. Agenten-Konfiguration (.agents/ & AGENTS.md)
+        protect_main_branch = bool(
+            context.get("enable_git_hooks", False)
+            and "pre-push" in context.get("selected_git_hooks", [])
+        )
         if context.get("enable_agent_configs", False):
             check_cancel()
             selected_rules = context.get("selected_agent_rules", [])
@@ -264,7 +268,8 @@ class TemplateManager:
                 selected_rules,
                 selected_skills,
                 log_callback,
-                project_name=context.get("project_name")
+                project_name=context.get("project_name"),
+                protect_main_branch=protect_main_branch,
             )
 
         # 5. Dateien & Ordnerstrukturen rendern
@@ -372,6 +377,9 @@ class TemplateManager:
         elif github_state and not commit_problems:
             check_cancel()
             problems.extend(self._push_to_github(target_dir, github_state, log_callback))
+
+        if protect_main_branch:
+            self._log_protected_branch_hint(target_dir, log_callback)
 
         return problems
 
@@ -858,6 +866,56 @@ class TemplateManager:
                     pass
                 log_callback(f"Git-Hook installiert: {hook_id}")
 
+        has_pre_push = "pre-push" in selected_hooks
+        has_pre_commit = "pre-commit" in selected_hooks
+        if has_pre_push:
+            if not has_pre_commit:
+                src_pre_commit = self.hooks_dir / "pre-commit"
+                if src_pre_commit.is_file():
+                    dst_pre_commit = git_hooks_dir / "pre-commit"
+                    shutil.copy2(src_pre_commit, dst_pre_commit)
+                    try:
+                        # Grant execute permissions (POSIX / Git Bash)
+                        dst_pre_commit.chmod(dst_pre_commit.stat().st_mode | 0o755)
+                    except OSError:
+                        pass
+                    log_callback("Git-Hook installiert: pre-commit (Main/Master-Commit-Schutz passend zu pre-push)")
+                scans_flag = "false"
+            else:
+                scans_flag = "true"
+            try:
+                self._run_hidden(
+                    ["git", "config", "hooks.protectmaincommit", "true"],
+                    cwd=target_dir,
+                    check=False,
+                    capture_output=True,
+                )
+                self._run_hidden(
+                    ["git", "config", "hooks.precommitscans", scans_flag],
+                    cwd=target_dir,
+                    check=False,
+                    capture_output=True,
+                )
+                log_callback("Git-Konfiguration: Commit-Schutz/Warnung auf main/master (hooks.protectmaincommit) passend zu pre-push aktiviert.")
+            except Exception as e:
+                log_callback(f"Warnung: Main/Master-Commit-Schutz konnte nicht konfiguriert werden: {e}")
+        else:
+            try:
+                self._run_hidden(
+                    ["git", "config", "hooks.protectmaincommit", "false"],
+                    cwd=target_dir,
+                    check=False,
+                    capture_output=True,
+                )
+                self._run_hidden(
+                    ["git", "config", "hooks.precommitscans", "true"],
+                    cwd=target_dir,
+                    check=False,
+                    capture_output=True,
+                )
+            except Exception:
+                pass
+
         if enable_autotag:
             try:
                 self._run_hidden(
@@ -1192,13 +1250,28 @@ class TemplateManager:
                 pass
 
 
+    def _log_protected_branch_hint(self, target_dir: Path, log_callback):
+        """Logs a warning when pre-push protection is active and the current branch is main or master."""
+        try:
+            res = self._git(target_dir, "symbolic-ref", "--short", "HEAD")
+            branch = (res.stdout or "").strip() if res.returncode == 0 else ""
+        except Exception:
+            branch = ""
+        if branch in {"main", "master"}:
+            log_callback(
+                f"⚠ Hinweis: Pre-Push-Schutz für 'main'/'master' ist aktiv und der aktuelle Branch ist '{branch}'. "
+                f"Bitte vor 'git add'/'git commit' einen Feature-Branch anlegen (z. B. 'git switch -c feature/<name>'), "
+                f"da direkte Pushes blockiert sind und Commits auf '{branch}' vom Pre-Commit-Hook abgefangen werden."
+            )
+
     def _install_agent_configs(
         self,
         target_dir: Path,
         selected_rules: list[str],
         selected_skills: list[str],
         log_callback,
-        project_name: str | None = None
+        project_name: str | None = None,
+        protect_main_branch: bool = False,
     ):
         """Copies chosen rules and skills into .agents/ and generates AGENTS.md."""
         agents_dir = target_dir / ".agents"
@@ -1239,7 +1312,8 @@ class TemplateManager:
         agents_md_content = self._generate_agents_md_content(
             active_rules_info,
             active_skills_info,
-            project_name=project_name or target_dir.name
+            project_name=project_name or target_dir.name,
+            protect_main_branch=protect_main_branch,
         )
         (target_dir / "AGENTS.md").write_text(agents_md_content, encoding="utf-8")
         log_callback("AGENTS.md im Projektstamm generiert.")
@@ -1248,7 +1322,8 @@ class TemplateManager:
         self,
         active_rules_info: list[dict],
         active_skills_info: list[dict],
-        project_name: str | None = None
+        project_name: str | None = None,
+        protect_main_branch: bool = False,
     ) -> str:
         """Generates the content for AGENTS.md conforming to Markdownlint conventions."""
         intro = (
@@ -1289,6 +1364,12 @@ class TemplateManager:
             "2. Verwende die Skills in `.agents/skills/` für automatisierte Workflows wie Reviews und Tests.",
             "3. Behalte die Projektstruktur sauber und folge den etablierten Konventionen.",
         ])
+        if protect_main_branch:
+            lines.append(
+                "4. **Branch-Schutz aktiv**: Ein Pre-Push-Hook blockiert direkte Pushes auf `main`/`master`. "
+                "Lege vor `git add`/`git commit` stets einen Feature-Branch an (z. B. `git switch -c feature/<name>`) "
+                "und weise den Nutzer auf mögliche Push-Probleme hin, falls direkt auf `main`/`master` gearbeitet wird."
+            )
         return "\n".join(lines).rstrip() + "\n"
 
     def preview(self, template_id: str, context: dict) -> dict[str, dict]:
@@ -1320,15 +1401,28 @@ class TemplateManager:
 
         # 2. Git repository & hooks
         files_map[".git"] = {"is_dir": True, "content": None, "source": "git init"}
+        selected_git_hooks = context.get("selected_git_hooks", [])
+        protect_main_branch = bool(
+            context.get("enable_git_hooks", False)
+            and "pre-push" in selected_git_hooks
+        )
         if context.get("enable_git_hooks", False):
             files_map[".git/hooks"] = {"is_dir": True, "content": None, "source": "git hooks"}
-            for hook_id in context.get("selected_git_hooks", []):
+            for hook_id in selected_git_hooks:
                 hook_file = self.hooks_dir / hook_id
                 hook_content = hook_file.read_text(encoding="utf-8") if hook_file.is_file() else "# Hook script"
                 files_map[f".git/hooks/{hook_id}"] = {
                     "is_dir": False,
                     "content": hook_content,
                     "source": f"Hook '{hook_id}'"
+                }
+            if protect_main_branch and "pre-commit" not in selected_git_hooks:
+                hook_file = self.hooks_dir / "pre-commit"
+                hook_content = hook_file.read_text(encoding="utf-8") if hook_file.is_file() else "# Hook script"
+                files_map[".git/hooks/pre-commit"] = {
+                    "is_dir": False,
+                    "content": hook_content,
+                    "source": "Hook 'pre-commit' (Main/Master-Schutz für pre-push)"
                 }
 
         # 3. Agent configs
@@ -1369,7 +1463,8 @@ class TemplateManager:
             agents_md_content = self._generate_agents_md_content(
                 active_rules_info,
                 active_skills_info,
-                project_name=context.get("project_name")
+                project_name=context.get("project_name"),
+                protect_main_branch=protect_main_branch,
             )
             files_map["AGENTS.md"] = {
                 "is_dir": False,
@@ -1483,6 +1578,8 @@ class TemplateManager:
             enable_lint_gate=enable_lint_gate,
             lint_cmd=lint_cmd,
         )
+        if "pre-push" in selected_hooks:
+            self._log_protected_branch_hint(target_dir, log_callback)
 
     def retrofit_agent_configs(
         self,
