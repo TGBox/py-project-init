@@ -1,12 +1,15 @@
 import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 from io import BytesIO
 import urllib.error
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 from py_project_init.core.ai_advisor import (
     AiProviderConfig,
@@ -323,16 +326,39 @@ class TestAiAdvisorDialogAndUI(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
+        self._settings_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._settings_tmp.cleanup)
+        self._test_settings = QSettings(
+            str(Path(self._settings_tmp.name) / "settings.ini"),
+            QSettings.IniFormat,
+        )
+        token_patches = {
+            "py_project_init.ui.main_window.load_github_token": "",
+            "py_project_init.ui.main_window.save_github_token": True,
+            "py_project_init.ui.main_window.delete_github_token": None,
+            "py_project_init.ui.main_window.load_gitlab_token": "",
+            "py_project_init.ui.main_window.save_gitlab_token": True,
+            "py_project_init.ui.main_window.delete_gitlab_token": None,
+            "py_project_init.ui.ai_dialog.load_ai_key": "",
+            "py_project_init.ui.ai_dialog.save_ai_key": True,
+            "py_project_init.ui.ai_dialog.delete_ai_key": None,
+        }
+        for target, return_value in token_patches.items():
+            patcher = patch(target, return_value=return_value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
         self.templates = [
             {"id": "python-cli", "name": "Python CLI", "language": "Python", "description": "CLI in Python"},
             {"id": "rust-cli", "name": "Rust CLI", "language": "Rust", "description": "CLI in Rust"},
         ]
         self.dialog = AiAdvisorDialog(self.templates)
-        self.window = MainWindow()
+        self.window = MainWindow(settings=self._test_settings)
 
     def tearDown(self):
         self.dialog.close()
         self.window.close()
+        self.window.settings.sync()
 
     def test_dialog_initial_state(self):
         self.assertIsNotNone(self.dialog.provider_combo)

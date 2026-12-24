@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v3.6.1
+
+- 2026-12-24 (1c2a487): fix: fix gui resetting itself when test suite gets executed
+
 ## SemVer v3.6.0
 
-- 2026-12-23 (81b78a1): feat: add new godot template for creating godot based games
+- 2026-12-23 (ca53f93): Merge pull request #22 from TGBox/godot-template
+- 2026-12-23 (4f44bf6): feat: add new godot template for creating godot based games
 
 ## SemVer v3.5.0
 

@@ -216,14 +216,14 @@ class GenerateWorker(QThread):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, settings: QSettings | None = None):
         super().__init__()
         self.setWindowTitle("Project Scaffolder - Projekt-Initialisierung")
         self.resize(1080, 800)
         self.setMinimumSize(880, 620)
 
         # Persistent settings
-        self.settings = QSettings("DaniBani", "PyProjectInit")
+        self.settings = settings if settings is not None else QSettings("DaniBani", "PyProjectInit")
 
         # Template initialization
         base_dir = get_base_dir()
