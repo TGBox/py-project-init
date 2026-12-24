@@ -2,7 +2,8 @@
 
 ## SemVer v3.6.1
 
-- 2026-12-24 (1c2a487): fix: fix gui resetting itself when test suite gets executed
+- 2026-12-24 (9c4fa63): chore: update pyproject.toml and uv.lock file
+- 2026-12-24 (47bdc2e): fix: fix gui resetting itself when test suite gets executed
 
 ## SemVer v3.6.0
 
