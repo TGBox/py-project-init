@@ -31,10 +31,31 @@ class TestMainWindow(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
-        self.window = MainWindow()
+        self._settings_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._settings_tmp.cleanup)
+        self._test_settings = QSettings(
+            str(Path(self._settings_tmp.name) / "settings.ini"),
+            QSettings.IniFormat,
+        )
+        self._token_mocks = {}
+        token_patches = {
+            "load_github_token": "",
+            "save_github_token": True,
+            "delete_github_token": None,
+            "load_gitlab_token": "",
+            "save_gitlab_token": True,
+            "delete_gitlab_token": None,
+        }
+        for name, return_value in token_patches.items():
+            patcher = patch(f"py_project_init.ui.main_window.{name}", return_value=return_value)
+            self._token_mocks[name] = patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.window = MainWindow(settings=self._test_settings)
 
     def tearDown(self):
         self.window.close()
+        self.window.settings.sync()
 
     def test_window_components(self):
         """Verifies that all widgets and new options are properly loaded."""
@@ -304,75 +325,68 @@ class TestMainWindow(unittest.TestCase):
     def test_auto_open_setting_and_automatic_transfer(self):
         """Verifies auto-open target persistence, summary display, and post-creation launch."""
         with tempfile.TemporaryDirectory() as td:
-            isolated_settings = QSettings(str(Path(td) / "settings.ini"), QSettings.IniFormat)
-            orig_settings = self.window.settings
-            self.window.settings = isolated_settings
-            try:
-                combo_ids = [
-                    self.window.auto_open_combo.itemData(i)
-                    for i in range(self.window.auto_open_combo.count())
-                ]
-                self.assertEqual(combo_ids, [t.id for t in POST_CREATE_TARGETS])
+            isolated_settings = self.window.settings
+            combo_ids = [
+                self.window.auto_open_combo.itemData(i)
+                for i in range(self.window.auto_open_combo.count())
+            ]
+            self.assertEqual(combo_ids, [t.id for t in POST_CREATE_TARGETS])
 
-                idx_ag = self.window.auto_open_combo.findData("antigravity")
-                self.assertGreaterEqual(idx_ag, 0)
-                self.window.auto_open_combo.setCurrentIndex(idx_ag)
-                self.assertEqual(isolated_settings.value("auto_open_target"), "antigravity")
-                self.assertIn("Antigravity IDE", self.window.summary_features_label.text())
+            idx_ag = self.window.auto_open_combo.findData("antigravity")
+            self.assertGreaterEqual(idx_ag, 0)
+            self.window.auto_open_combo.setCurrentIndex(idx_ag)
+            self.assertEqual(isolated_settings.value("auto_open_target"), "antigravity")
+            self.assertIn("Antigravity IDE", self.window.summary_features_label.text())
 
-                # Reset selection and reload from isolated settings
-                self.window.auto_open_combo.blockSignals(True)
-                self.window.auto_open_combo.setCurrentIndex(0)
-                self.window.auto_open_combo.blockSignals(False)
-                with patch("py_project_init.ui.main_window.load_github_token", return_value=""), \
-                     patch("py_project_init.ui.main_window.load_gitlab_token", return_value=""):
-                    self.window._load_saved_settings()
-                self.assertEqual(self.window.auto_open_combo.currentData(), "antigravity")
+            # Reset selection and reload from isolated settings
+            self.window.auto_open_combo.blockSignals(True)
+            self.window.auto_open_combo.setCurrentIndex(0)
+            self.window.auto_open_combo.blockSignals(False)
+            self.window._load_saved_settings()
+            self.assertEqual(self.window.auto_open_combo.currentData(), "antigravity")
 
-                # Automatic launch after generation succeeds without blocking modal info box
-                self.window._last_project_context = {
-                    "project_name": "auto-proj",
-                    "description": "Auto transfer test",
-                    "template_id": "python-cli",
-                    "language": "Python",
-                }
-                with patch(
-                    "py_project_init.ui.main_window.launch_project",
-                    return_value=LaunchResult(True, "In neuem Antigravity-IDE-Fenster geöffnet."),
-                ) as mock_launch, \
-                     patch("py_project_init.ui.main_window.QMessageBox.information") as mock_info:
-                    self.window._on_generation_finished(True, td, False)
+            # Automatic launch after generation succeeds without blocking modal info box
+            self.window._last_project_context = {
+                "project_name": "auto-proj",
+                "description": "Auto transfer test",
+                "template_id": "python-cli",
+                "language": "Python",
+            }
+            with patch(
+                "py_project_init.ui.main_window.launch_project",
+                return_value=LaunchResult(True, "In neuem Antigravity-IDE-Fenster geöffnet."),
+            ) as mock_launch, \
+                 patch("py_project_init.ui.main_window.QMessageBox.information") as mock_info:
+                self.window._on_generation_finished(True, td, False)
 
-                mock_info.assert_not_called()
-                mock_launch.assert_called_once()
-                self.assertEqual(mock_launch.call_args.args[0], "antigravity")
-                self.assertEqual(mock_launch.call_args.args[1], Path(td))
-                self.assertIn("Antigravity-IDE-Fenster", self.window.log_view.toPlainText())
+            mock_info.assert_not_called()
+            mock_launch.assert_called_once()
+            self.assertEqual(mock_launch.call_args.args[0], "antigravity")
+            self.assertEqual(mock_launch.call_args.args[1], Path(td))
+            self.assertIn("Antigravity-IDE-Fenster", self.window.log_view.toPlainText())
 
-                # Manual clicks for Claude Desktop and Claude.ai Web
-                with patch(
-                    "py_project_init.ui.main_window.launch_project",
-                    return_value=LaunchResult(True, "OK"),
-                ) as mock_manual:
-                    self.window.claude_desktop_btn.click()
-                    self.assertEqual(mock_manual.call_args.args[0], "claude-desktop")
+            # Manual clicks for Claude Desktop and Claude.ai Web
+            with patch(
+                "py_project_init.ui.main_window.launch_project",
+                return_value=LaunchResult(True, "OK"),
+            ) as mock_manual:
+                self.window.claude_desktop_btn.click()
+                self.assertEqual(mock_manual.call_args.args[0], "claude-desktop")
 
-                    self.window.claude_web_btn.click()
-                    self.assertEqual(mock_manual.call_args.args[0], "claude-web")
-                    self.assertIsNotNone(mock_manual.call_args.kwargs.get("clipboard_callback"))
+                self.window.claude_web_btn.click()
+                self.assertEqual(mock_manual.call_args.args[0], "claude-web")
+                self.assertIsNotNone(mock_manual.call_args.kwargs.get("clipboard_callback"))
 
-                # Failed auto-open logs warning without showing blocking modal warning
-                with patch(
-                    "py_project_init.ui.main_window.launch_project",
-                    return_value=LaunchResult(False, "IDE fehlt"),
-                ), \
-                     patch("py_project_init.ui.main_window.QMessageBox.warning") as mock_warn:
-                    self.window._on_generation_finished(True, td, False)
+            # Failed auto-open logs warning without showing blocking modal warning
+            with patch(
+                "py_project_init.ui.main_window.launch_project",
+                return_value=LaunchResult(False, "IDE fehlt"),
+            ), \
+                 patch("py_project_init.ui.main_window.QMessageBox.warning") as mock_warn:
+                self.window._on_generation_finished(True, td, False)
 
-                mock_warn.assert_not_called()
-                self.assertIn("IDE fehlt", self.window.log_view.toPlainText())
-            finally:
-                self.window.settings = orig_settings
+            mock_warn.assert_not_called()
+            self.assertIn("IDE fehlt", self.window.log_view.toPlainText())
 
     def test_pyqt6_license_warning(self):
         """Tests that selecting PyQt6 triggers a license warning dialog with switch option."""
@@ -578,37 +592,27 @@ class TestMainWindow(unittest.TestCase):
 
     def test_github_url_preserved_and_persisted_on_connection_test(self):
         """Verifies a personal GitHub profile URL is neither stripped nor lost across test and reload."""
-        with tempfile.TemporaryDirectory() as td:
-            isolated_settings = QSettings(str(Path(td) / "settings.ini"), QSettings.IniFormat)
-            orig_settings = self.window.settings
-            self.window.settings = isolated_settings
-            try:
-                self.window.remote_github_rb.setChecked(True)
-                self.window.github_url_input.setText("https://github.com/TGBox")
-                self.window.github_token_input.setText("ghp_dummy_token")
+        isolated_settings = self.window.settings
+        self.window.remote_github_rb.setChecked(True)
+        self.window.github_url_input.setText("https://github.com/TGBox")
+        self.window.github_token_input.setText("ghp_dummy_token")
 
-                with patch("py_project_init.ui.main_window.GitHubClient") as mock_client_cls, \
-                     patch("py_project_init.ui.main_window.save_github_token", return_value=True), \
-                     patch("py_project_init.ui.main_window.load_github_token", return_value=""), \
-                     patch("py_project_init.ui.main_window.QMessageBox.information"):
-                    mock_client_cls.return_value.current_user.return_value = {
-                        "login": "TGBox",
-                        "name": "Daniel Rösch",
-                    }
-                    self.window._test_github_connection()
+        with patch("py_project_init.ui.main_window.GitHubClient") as mock_client_cls, \
+             patch("py_project_init.ui.main_window.QMessageBox.information"):
+            mock_client_cls.return_value.current_user.return_value = {
+                "login": "TGBox",
+                "name": "Daniel Rösch",
+            }
+            self.window._test_github_connection()
 
-                self.assertEqual(self.window.github_url_input.text(), "https://github.com/TGBox")
-                self.assertEqual(isolated_settings.value("github_url"), "https://github.com/TGBox")
+        self.assertEqual(self.window.github_url_input.text(), "https://github.com/TGBox")
+        self.assertEqual(isolated_settings.value("github_url"), "https://github.com/TGBox")
 
-                # Simulate restarting by clearing input and reloading settings
-                self.window.github_url_input.clear()
-                with patch("py_project_init.ui.main_window.load_github_token", return_value=""), \
-                     patch("py_project_init.ui.main_window.load_gitlab_token", return_value=""):
-                    self.window._load_saved_settings()
+        # Simulate restarting by clearing input and reloading settings
+        self.window.github_url_input.clear()
+        self.window._load_saved_settings()
 
-                self.assertEqual(self.window.github_url_input.text(), "https://github.com/TGBox")
-            finally:
-                self.window.settings = orig_settings
+        self.assertEqual(self.window.github_url_input.text(), "https://github.com/TGBox")
 
     def test_github_connection_test_checks_fine_grained_pat_contents_permission(self):
         """Verifies tooltip guidance and Fine-Grained PAT Contents checks during connection test."""
@@ -616,42 +620,34 @@ class TestMainWindow(unittest.TestCase):
         for expected in ("Fine-Grained PAT", "Administration", "Contents", "Pull requests"):
             self.assertIn(expected, tooltip)
 
-        with tempfile.TemporaryDirectory() as td:
-            isolated_settings = QSettings(str(Path(td) / "settings.ini"), QSettings.IniFormat)
-            orig_settings = self.window.settings
-            self.window.settings = isolated_settings
-            try:
-                self.window.remote_github_rb.setChecked(True)
-                self.window.github_url_input.setText("https://github.com")
-                self.window.github_owner_input.clear()
-                self.window.github_token_input.setText("github_pat_dummy")
+        self.window.remote_github_rb.setChecked(True)
+        self.window.github_url_input.setText("https://github.com")
+        self.window.github_owner_input.clear()
+        self.window.github_token_input.setText("github_pat_dummy")
 
-                for probe_result, expect_warning, expected_snippet in (
-                    (False, True, "Contents: Read-only"),
-                    (True, False, "'Contents'-Lesezugriff vorhanden"),
-                    (None, False, "Fine-Grained PAT erkannt"),
-                ):
-                    with patch("py_project_init.ui.main_window.GitHubClient") as mock_client_cls, \
-                         patch("py_project_init.ui.main_window.save_github_token", return_value=True), \
-                         patch("py_project_init.ui.main_window.QMessageBox.warning") as mock_warn, \
-                         patch("py_project_init.ui.main_window.QMessageBox.information") as mock_info:
-                        mock_client = mock_client_cls.return_value
-                        mock_client.current_user.return_value = {"login": "TGBox", "name": "Daniel Rösch"}
-                        mock_client.probe_contents_read_access.return_value = probe_result
+        for probe_result, expect_warning, expected_snippet in (
+            (False, True, "Contents: Read-only"),
+            (True, False, "'Contents'-Lesezugriff vorhanden"),
+            (None, False, "Fine-Grained PAT erkannt"),
+        ):
+            with patch("py_project_init.ui.main_window.GitHubClient") as mock_client_cls, \
+                 patch("py_project_init.ui.main_window.QMessageBox.warning") as mock_warn, \
+                 patch("py_project_init.ui.main_window.QMessageBox.information") as mock_info:
+                mock_client = mock_client_cls.return_value
+                mock_client.current_user.return_value = {"login": "TGBox", "name": "Daniel Rösch"}
+                mock_client.probe_contents_read_access.return_value = probe_result
 
-                        self.window._test_github_connection()
+                self.window._test_github_connection()
 
-                        mock_client.probe_contents_read_access.assert_called_once_with("")
-                        if expect_warning:
-                            mock_warn.assert_called_once()
-                            mock_info.assert_not_called()
-                            self.assertIn(expected_snippet, mock_warn.call_args[0][2])
-                        else:
-                            mock_info.assert_called_once()
-                            mock_warn.assert_not_called()
-                            self.assertIn(expected_snippet, mock_info.call_args[0][2])
-            finally:
-                self.window.settings = orig_settings
+                mock_client.probe_contents_read_access.assert_called_once_with("")
+                if expect_warning:
+                    mock_warn.assert_called_once()
+                    mock_info.assert_not_called()
+                    self.assertIn(expected_snippet, mock_warn.call_args[0][2])
+                else:
+                    mock_info.assert_called_once()
+                    mock_warn.assert_not_called()
+                    self.assertIn(expected_snippet, mock_info.call_args[0][2])
 
     def test_left_tabs_fit_without_horizontal_scroll_when_maximized(self):
         """Verifies left tabs fit without horizontal scrolling when maximized and linked labels sync enabled state."""
@@ -739,6 +735,30 @@ class TestMainWindow(unittest.TestCase):
             mock_exec.assert_called_once()
         finally:
             app_instance.setWindowIcon(orig_icon)
+
+    def test_settings_and_tokens_are_isolated_from_user_profile(self):
+        """Verifies MainWindow writes settings only to the temp INI and uses mocked token storage."""
+        self.assertEqual(self.window.settings.format(), QSettings.IniFormat)
+        settings_path = Path(self.window.settings.fileName()).resolve()
+        temp_dir = Path(self._settings_tmp.name).resolve()
+        self.assertEqual(settings_path.parent, temp_dir)
+
+        self.window.author_input.setText("Test Author")
+        self.window.email_input.setText("test@example.invalid")
+        self.window.github_owner_input.setText("isolated-org")
+        self.window.github_url_input.setText("https://github.com")
+        self.window.github_token_input.setText("ghp_isolated_dummy")
+        self.window.github_save_token_cb.setChecked(True)
+        self.window.close()
+        self.window.settings.sync()
+
+        self.assertEqual(self.window.settings.value("author_name"), "Test Author")
+        self.assertEqual(self.window.settings.value("author_email"), "test@example.invalid")
+        self.assertEqual(self.window.settings.value("github_owner"), "isolated-org")
+        self._token_mocks["save_github_token"].assert_called_with(
+            "https://github.com",
+            "ghp_isolated_dummy",
+        )
 
 
 if __name__ == "__main__":
