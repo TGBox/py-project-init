@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v4.0.0
+
+- 2026-12-26 (260a988): feat: add new script to allow each template to create a new tag, link/push the newest progress and create a release from that, including an executable file to download directly
+
 ## SemVer v3.8.0
 
-- 2026-12-26 (7057e9e): feat: add a new button to clear all non-persistent fields and selections to start with a clean slate
+- 2026-12-26 (04170b6): Merge pull request #26 from TGBox/new-project
+- 2026-12-26 (a1e17f9): feat: add a new button to clear all non-persistent fields and selections to start with a clean slate
 
 ## SemVer v3.7.0
 

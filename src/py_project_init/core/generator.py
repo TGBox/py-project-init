@@ -13,6 +13,14 @@ from py_project_init.core.icon_utils import (
     get_planned_icon_entries,
     write_project_icon_files,
 )
+from py_project_init.core.release_script import (
+    RELEASE_SCRIPT_OPTION_ID,
+    RELEASE_SCRIPT_REL_PATH,
+    is_release_script_enabled,
+    render_release_script,
+    supports_release_script,
+    write_release_script,
+)
 from py_project_init.core.subprocess_utils import hidden_subprocess_kwargs
 
 
@@ -59,6 +67,7 @@ class TemplateManager:
         if not self.hooks_dir.exists() and (base_dir / "tmp").exists():
             self.hooks_dir = base_dir / "tmp"
 
+        self.assets_dir: Path = base_dir / "assets"
         self.agent_configs_dir: Path = agent_configs_dir or (base_dir / "assets" / "agent_configs")
 
         self.templates: dict[str, dict] = {}
@@ -358,6 +367,21 @@ class TemplateManager:
             except Exception as exc:
                 log_callback(f"✖ Fehler beim Einbinden des App-Icons: {exc}")
                 problems.append(f"App-Icon: {exc}")
+
+        # 5c. Optional: Release-Skript (scripts/release.ps1) erstellen
+        if is_release_script_enabled(template_id, context):
+            check_cancel()
+            try:
+                write_release_script(
+                    target_dir,
+                    template_id,
+                    context,
+                    assets_dir=self.assets_dir,
+                    log_callback=log_callback,
+                )
+            except Exception as exc:
+                log_callback(f"✖ Fehler beim Erstellen des Release-Skripts: {exc}")
+                problems.append(f"Release-Skript: {exc}")
 
         # 6. Optionale Post-Create Hooks (z.B. uv sync, npm install, cargo check)
         hooks = template_meta.get("hooks", {}).get("post_create", [])
@@ -798,6 +822,13 @@ class TemplateManager:
             str(ctx.get("project_name") or ""),
         )
         ctx.update(icon_ctx)
+
+        template_id = template_meta.get("id", "")
+        if supports_release_script(template_id):
+            if RELEASE_SCRIPT_OPTION_ID not in ctx or ctx.get(RELEASE_SCRIPT_OPTION_ID) is None:
+                ctx[RELEASE_SCRIPT_OPTION_ID] = True
+        else:
+            ctx[RELEASE_SCRIPT_OPTION_ID] = False
 
         return ctx
 
@@ -1590,6 +1621,22 @@ class TemplateManager:
                     "content": f"[{desc}]\nQuelle: {context['app_icon_path']}",
                     "source": "App-Icon",
                 }
+
+        # 6. Optional release script (scripts/release.ps1)
+        if is_release_script_enabled(template_id, context):
+            if "scripts" not in files_map:
+                files_map["scripts"] = {
+                    "is_dir": True,
+                    "content": None,
+                    "source": "Release-Skript",
+                }
+            files_map[RELEASE_SCRIPT_REL_PATH] = {
+                "is_dir": False,
+                "content": render_release_script(
+                    template_id, context, assets_dir=self.assets_dir
+                ),
+                "source": "Release-Skript",
+            }
 
         return files_map
 

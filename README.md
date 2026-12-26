@@ -51,6 +51,10 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Direkt in der GUI (Tab 1, inkl. Vorschau) oder per CLI-Flag `--icon <pfad>` kann optional ein Icon (`.ico`, `.png`, `.svg`, `.icns`, `.jpg`, `.jpeg`, `.bmp`, `.webp`) ausgewählt werden.
   - Das Icon wird automatisch in das passende Format konvertiert (u. a. Multi-Resolution-`.ico`, PNG, Android `mipmap-*`-Größen, Unity `.meta`) und im jeweiligen Build-Schritt bzw. App-Manifest eingebunden (`python-gui`, `python-cli`, `python-game`, `.NET`, `Rust`, `Godot`, `Android`, `Web`, `Ghostscript WASM`, `VS Code Extension`, `C++ JUCE VST`, `Unity`).
   - Der `pre-push`-Build-Hook (`hooks.buildexe`) nutzt automatisch `src/build.py` bzw. `hooks.appicon` / `assets/*.ico`.
+- **Optionales Release-Skript (`scripts/release.ps1`):**
+  - Standardmäßig für alle 12 Desktop-, CLI- und Game-Vorlagen aktiviert (`python-cli`, `python-gui`, `python-game`, `python-tui`, `rust-cli`, `rust-gui`, `rust-game`, `go-app`, `dotnet-app`, `cpp-juce-vst`, `godot-game`, `unity-game`).
+  - Erstellt/aktualisiert einen annotierten Versions-Tag auf `HEAD`, pusht Branch und Tag, baut lokal eine herunterladbare `.exe`-Datei (PyInstaller, Cargo, Go, .NET, CMake/JUCE, Godot oder Unity) und legt ein **GitHub-** oder **GitLab-Release** inklusive hochgeladener `.exe`-Datei an (ohne CI-Abhängigkeit, Windows PowerShell 5.1 & 7+ kompatibel).
+  - Über die Vorlagen-Option **Release-Skript hinzufügen (`scripts/release.ps1`)** oder per CLI-Flag `--no-release-script` abwählbar.
 - **Optimierte Pipeline (`uv init` → `uv venv` → `git init`):**
   - Deklarative `pre_init`-Hooks in `template.yaml` (z. B. automatisches `uv init` und `uv venv`).
   - Beibehaltung der durch `uv init` erzeugten `.gitignore` kombiniert mit Template-spezifischen Ignore-Einträgen.

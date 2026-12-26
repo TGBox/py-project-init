@@ -27,6 +27,11 @@ options:
     label: "VS Code Konfiguration (.vscode/)"
     description: "Empfohlene rust-analyzer Einstellungen und Erweiterungen für VS Code"
     default: true
+  - id: "release_script"
+    type: "bool"
+    label: "Release-Skript hinzufügen (scripts/release.ps1)"
+    description: "Erstellt ein PowerShell-Skript zum Taggen, Pushen, lokalen EXE-Build und Erstellen eines GitHub-/GitLab-Releases mit herunterladbarer EXE-Datei."
+    default: true
 file_conditions:
   - pattern: ".github/"
     when: "github_actions"

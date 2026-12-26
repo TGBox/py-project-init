@@ -1360,6 +1360,12 @@ class MainWindow(QMainWindow):
                 if is_valid:
                     features.append(f"🖼️ Icon: {Path(icon_raw).name}")
 
+        if (
+            "release_script" in self.option_checkboxes
+            and self.option_checkboxes["release_script"].isChecked()
+        ):
+            features.append("📦 Release-Skript")
+
         if hasattr(self, "auto_open_combo"):
             auto_id = self.auto_open_combo.currentData() or "none"
             if auto_id != "none" and auto_id in POST_CREATE_TARGETS_BY_ID:
@@ -2006,6 +2012,7 @@ class MainWindow(QMainWindow):
                     checked=opt.get("default", False),
                     tooltip=opt.get("description", ""),
                 )
+                cb.toggled.connect(lambda _: self._update_summary())
                 self.option_checkboxes[opt_id] = cb
 
         # Update recommended agent configs for the new template
