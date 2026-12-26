@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v3.8.0
+
+- 2026-12-26 (7057e9e): feat: add a new button to clear all non-persistent fields and selections to start with a clean slate
+
 ## SemVer v3.7.0
 
-- 2026-12-26 (44407a9): feat: add new option to add an icon file for the created app in the project scaffolder ui
+- 2026-12-26 (c612e5a): Merge pull request #25 from TGBox/icon-config
+- 2026-12-26 (03553cd): feat: add new option to add an icon file for the created app in the project scaffolder ui
 
 ## SemVer v3.6.1
 

@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PySide6.QtCore import QSettings
@@ -801,6 +801,201 @@ class TestMainWindow(unittest.TestCase):
         self.assertFalse(self.window.icon_clear_btn.isEnabled())
         self.assertTrue(self.window.icon_error_label.isHidden())
         self.assertEqual(self.window.icon_preview_label.text(), "🖼️")
+
+    def test_new_project_button_and_menu_action_reset_fields_tab_and_focus(self):
+        """Verifies 'Neues Projekt' resets all non-persisted fields, keeps saved settings, returns to tab 0, and focuses name_input."""
+        icon_path = Path(__file__).resolve().parent.parent / "assets" / "ProjectScaffolder.ico"
+        self.assertTrue(icon_path.is_file())
+
+        # Verify button and menu action exist and shortcut is Ctrl+N
+        self.assertTrue(self.window.new_project_btn.isEnabled())
+        self.assertIn("Neues Projekt", self.window.new_project_btn.text())
+        self.assertTrue(self.window.new_project_action.isEnabled())
+        self.assertEqual(self.window.new_project_action.text(), "Neues Projekt")
+        self.assertEqual(self.window.new_project_action.shortcut().toString(), "Ctrl+N")
+
+        # Populate persisted settings (must NOT be reset)
+        self.window.path_input.setText("C:/persisted/projects")
+        self.window.author_input.setText("Daniel Rösch")
+        self.window.email_input.setText("daniel@example.invalid")
+        idx_apache = self.window.license_combo.findText("Apache-2.0")
+        self.window.license_combo.setCurrentIndex(idx_apache)
+        self.window.remote_github_rb.setChecked(True)
+        self.window.github_owner_input.setText("persisted-org")
+        self.window.default_branch_input.setText("master")
+        idx_vscode = self.window.auto_open_combo.findData("vscode")
+        self.window.auto_open_combo.setCurrentIndex(idx_vscode)
+
+        # Populate non-persisted fields (MUST be reset)
+        self.window.name_input.setText("old-project")
+        self.window.desc_input.setText("Old project description")
+        self.window.icon_path_input.setText(str(icon_path))
+
+        idx_android = self.window.template_combo.findData("android-app")
+        self.assertGreaterEqual(idx_android, 0)
+        self.window.template_combo.setCurrentIndex(idx_android)
+        self.assertIn("package_prefix", self.window.option_texts)
+        self.window.option_texts["package_prefix"].setText("de.old.app")
+
+        # Modify all git-hooks & push pipeline controls
+        self.window.git_hooks_enable_cb.setChecked(False)
+        for cb in self.window.hook_checkboxes.values():
+            cb.setChecked(False)
+        self.window.git_tags_enable_cb.setChecked(False)
+        self.window.git_smart_tests_cb.setChecked(False)
+        self.window.git_renew_tag_cb.setChecked(True)
+        self.window.git_custom_test_cb.setChecked(True)
+        self.window.git_test_cmd_input.setText("custom test cmd")
+        self.window.git_build_exe_cb.setChecked(True)
+        self.window.git_build_cmd_input.setText("custom build cmd")
+        self.window.git_artifact_pattern_input.setText("out/*.bin")
+        self.window.git_deploy_artifact_cb.setChecked(True)
+        self.window.git_external_repo_input.setText("git@example.com:org/repo.git")
+        self.window.git_external_branch_input.setText("release")
+        self.window.git_external_dir_input.setText("artifacts")
+        self.window.git_markdown_lint_cb.setChecked(False)
+        self.window.git_markdown_lint_cmd_input.setText("custom md lint")
+        self.window.git_json_lint_cb.setChecked(False)
+        self.window.git_json_lint_cmd_input.setText("custom json lint")
+        self.window.git_yaml_lint_cb.setChecked(True)
+        self.window.git_yaml_lint_cmd_input.setText("custom yaml lint")
+        self.window.git_lint_gate_cb.setChecked(True)
+        self.window.git_lint_cmd_input.setText("custom code lint")
+
+        # Modify agent configs and draft script inputs
+        self.window.agent_configs_enable_cb.setChecked(False)
+        self.window.agent_rule_checkboxes["general_guidelines"].setChecked(False)
+        self.window.agent_rule_checkboxes["android_kotlin_standards"].setChecked(True)
+        self.window.script_name_input.setText("draft_script")
+        self.window.script_cmd_input.setText("echo draft")
+
+        # Simulate completed generation
+        self.window._last_project_context = {"project_name": "old-project"}
+        with patch("py_project_init.ui.main_window.launch_project", return_value=LaunchResult(True, "OK")):
+            self.window._on_generation_finished(True, "C:/fake/out", False)
+        self.assertFalse(self.window.launcher_widget.isHidden())
+        self.assertTrue(self.window.log_view.toPlainText())
+
+        # Move to tab 2, show/activate window, focus another input, and click 'Neues Projekt'
+        self.window.tabs.setCurrentIndex(2)
+        self.window.show()
+        self.window.activateWindow()
+        self.window.script_name_input.setFocus()
+        self.app.processEvents()
+
+        self.window.new_project_btn.click()
+        self.app.processEvents()
+
+        # Verify non-persisted fields are reset to startup defaults
+        self.assertEqual(self.window.name_input.text(), "")
+        self.assertTrue(self.window.name_error_label.isHidden())
+        self.assertEqual(self.window.desc_input.text(), "")
+        self.assertEqual(self.window.icon_path_input.text(), "")
+        self.assertFalse(self.window.icon_clear_btn.isEnabled())
+        self.assertTrue(self.window.icon_error_label.isHidden())
+        self.assertEqual(self.window.icon_preview_label.text(), "🖼️")
+        self.assertEqual(self.window.template_combo.currentData(), "empty-project")
+        self.assertEqual(len(self.window._get_custom_scripts_dict()), 0)
+
+        # Verify git-hooks controls and enabled states are back to defaults
+        self.assertTrue(self.window.git_hooks_enable_cb.isChecked())
+        default_hooks = {
+            h["id"]: h.get("default", True) for h in self.window.template_manager.get_available_hooks()
+        }
+        for hook_id, expected in default_hooks.items():
+            self.assertEqual(self.window.hook_checkboxes[hook_id].isChecked(), expected)
+        self.assertTrue(self.window.git_tags_enable_cb.isChecked())
+        self.assertTrue(self.window.git_smart_tests_cb.isChecked())
+        self.assertFalse(self.window.git_renew_tag_cb.isChecked())
+        self.assertFalse(self.window.git_custom_test_cb.isChecked())
+        self.assertEqual(self.window.git_test_cmd_input.text(), "")
+        self.assertFalse(self.window.git_test_cmd_input.isEnabled())
+        self.assertFalse(self.window.git_build_exe_cb.isChecked())
+        self.assertEqual(self.window.git_build_cmd_input.text(), "")
+        self.assertFalse(self.window.git_build_cmd_input.isEnabled())
+        self.assertEqual(self.window.git_artifact_pattern_input.text(), "")
+        self.assertFalse(self.window.git_artifact_pattern_input.isEnabled())
+        self.assertFalse(self.window.git_deploy_artifact_cb.isChecked())
+        self.assertEqual(self.window.git_external_repo_input.text(), "")
+        self.assertFalse(self.window.git_external_repo_input.isEnabled())
+        self.assertEqual(self.window.git_external_branch_input.text(), "")
+        self.assertFalse(self.window.git_external_branch_input.isEnabled())
+        self.assertEqual(self.window.git_external_dir_input.text(), "")
+        self.assertFalse(self.window.git_external_dir_input.isEnabled())
+        self.assertTrue(self.window.git_markdown_lint_cb.isChecked())
+        self.assertEqual(self.window.git_markdown_lint_cmd_input.text(), "")
+        self.assertTrue(self.window.git_markdown_lint_cmd_input.isEnabled())
+        self.assertTrue(self.window.git_json_lint_cb.isChecked())
+        self.assertEqual(self.window.git_json_lint_cmd_input.text(), "")
+        self.assertTrue(self.window.git_json_lint_cmd_input.isEnabled())
+        self.assertFalse(self.window.git_yaml_lint_cb.isChecked())
+        self.assertEqual(self.window.git_yaml_lint_cmd_input.text(), "")
+        self.assertFalse(self.window.git_yaml_lint_cmd_input.isEnabled())
+        self.assertFalse(self.window.git_lint_gate_cb.isChecked())
+        self.assertEqual(self.window.git_lint_cmd_input.text(), "")
+        self.assertFalse(self.window.git_lint_cmd_input.isEnabled())
+
+        # Verify agent configs and draft scripts reset
+        self.assertTrue(self.window.agent_configs_enable_cb.isChecked())
+        self.assertTrue(self.window.agent_rule_checkboxes["general_guidelines"].isChecked())
+        self.assertFalse(self.window.agent_rule_checkboxes["android_kotlin_standards"].isChecked())
+        self.assertEqual(self.window.script_name_input.text(), "")
+        self.assertEqual(self.window.script_cmd_input.text(), "")
+
+        # Verify right panel & session state reset
+        self.assertEqual(self.window._last_target_dir, "")
+        self.assertEqual(self.window._last_project_context, {})
+        self.assertTrue(self.window.launcher_widget.isHidden())
+        self.assertEqual(self.window.log_view.toPlainText(), "")
+        self.assertIn("Noch kein Name", self.window.summary_name_label.text())
+
+        # Verify persisted settings were preserved
+        self.assertEqual(self.window.path_input.text(), "C:/persisted/projects")
+        self.assertEqual(self.window.author_input.text(), "Daniel Rösch")
+        self.assertEqual(self.window.email_input.text(), "daniel@example.invalid")
+        self.assertEqual(self.window.license_combo.currentText(), "Apache-2.0")
+        self.assertTrue(self.window.remote_github_rb.isChecked())
+        self.assertEqual(self.window.github_owner_input.text(), "persisted-org")
+        self.assertEqual(self.window.default_branch_input.text(), "master")
+        self.assertEqual(self.window.auto_open_combo.currentData(), "vscode")
+
+        # Verify tab switched to first tab and focus is on project name input
+        self.assertEqual(self.window.tabs.currentIndex(), 0)
+        self.assertIs(self.window.focusWidget(), self.window.name_input)
+        self.assertTrue(self.window.name_input.hasFocus())
+
+    def test_new_project_action_resets_when_already_on_empty_project_and_respects_running_worker(self):
+        """Verifies menu action resets even when empty-project is already selected and skips while running."""
+        self.assertEqual(self.window.template_combo.currentData(), "empty-project")
+        self.window.agent_rule_checkboxes["python_standards"].setChecked(True)
+        self.window.name_input.setText("123-bad")
+        self.assertFalse(self.window.name_error_label.isHidden())
+
+        self.window.tabs.setCurrentIndex(1)
+        self.window.show()
+        self.window.activateWindow()
+        self.app.processEvents()
+
+        self.window.new_project_action.trigger()
+        self.app.processEvents()
+
+        self.assertEqual(self.window.name_input.text(), "")
+        self.assertTrue(self.window.name_error_label.isHidden())
+        self.assertFalse(self.window.agent_rule_checkboxes["python_standards"].isChecked())
+        self.assertEqual(self.window.tabs.currentIndex(), 0)
+        self.assertIs(self.window.focusWidget(), self.window.name_input)
+        self.assertTrue(self.window.name_input.hasFocus())
+
+        # Ignore reset while a generation worker is running
+        running_worker = MagicMock()
+        running_worker.isRunning.return_value = True
+        self.window.worker = running_worker
+        try:
+            self.window.name_input.setText("keep-me")
+            self.window.reset_for_new_project()
+            self.assertEqual(self.window.name_input.text(), "keep-me")
+        finally:
+            self.window.worker = None
 
 
 if __name__ == "__main__":
