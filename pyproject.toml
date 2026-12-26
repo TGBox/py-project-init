@@ -1,6 +1,6 @@
 [project]
 name = "py-project-init"
-version = "4.0.0"
+version = "5.0.0"
 description = "A python gui app to initialize new programming projects."
 readme = "README.md"
 authors = [
@@ -10,8 +10,10 @@ requires-python = ">=3.14"
 dependencies = [
     "jinja2",
     "keyring>=25",
+    "pillow>=13.0.0",
     "pyside6",
     "pyyaml>=6.0.3",
+    "resvg-py>=0.5.0",
 ]
 
 [project.scripts]

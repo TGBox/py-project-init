@@ -162,6 +162,98 @@ QPushButton:disabled {
     border-color: #282a3c;
 }
 
+QPushButton:checked, QToolButton:checked {
+    background-color: #3d59a1;
+    border: 1px solid #7aa2f7;
+    color: #ffffff;
+}
+
+/* Tool Bars & Tool Buttons */
+QToolBar {
+    background-color: #16161e;
+    border-bottom: 1px solid #292e42;
+    spacing: 6px;
+    padding: 4px 8px;
+}
+
+QToolButton {
+    background-color: #2f354d;
+    color: #c0caf5;
+    border: 1px solid #3b4261;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-weight: 500;
+}
+
+QToolButton:hover {
+    background-color: #3d4466;
+    border-color: #7aa2f7;
+    color: #ffffff;
+}
+
+QToolButton:disabled {
+    background-color: #1c1d2b;
+    color: #565f89;
+    border-color: #282a3c;
+}
+
+/* Primary Export Button (pyIco) */
+QPushButton#primaryExportButton {
+    background-color: #10B981;
+    border: 1px solid #34D399;
+    border-radius: 6px;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 13px;
+    padding: 7px 16px;
+}
+
+QPushButton#primaryExportButton:hover {
+    background-color: #059669;
+    border-color: #6EE7B7;
+}
+
+QPushButton#primaryExportButton:pressed {
+    background-color: #047857;
+}
+
+QPushButton#primaryExportButton:disabled {
+    background-color: #1c1d2b;
+    border-color: #282a3c;
+    color: #565f89;
+}
+
+/* Sliders */
+QSlider::groove:horizontal {
+    height: 6px;
+    background-color: #16161e;
+    border: 1px solid #2f354d;
+    border-radius: 3px;
+}
+
+QSlider::sub-page:horizontal {
+    background-color: #7aa2f7;
+    border-radius: 3px;
+}
+
+QSlider::handle:horizontal {
+    background-color: #7aa2f7;
+    border: 1px solid #89b4fa;
+    width: 14px;
+    height: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
+}
+
+QSlider::handle:horizontal:hover {
+    background-color: #89b4fa;
+}
+
+QSlider::handle:horizontal:disabled {
+    background-color: #3b4261;
+    border-color: #2f354d;
+}
+
 /* Primary Action Button */
 QPushButton#primaryButton {
     background-color: #3d59a1;

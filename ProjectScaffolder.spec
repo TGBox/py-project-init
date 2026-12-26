@@ -13,7 +13,7 @@ a = Analysis(
         ('assets', 'assets'),
         ('hooks', 'hooks'),
     ],
-    hiddenimports=['keyring.backends.Windows'],
+    hiddenimports=['keyring.backends.Windows', 'PySide6.QtSvg', 'resvg_py'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

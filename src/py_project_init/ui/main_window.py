@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QLabel, QGroupBox, QMessageBox, QScrollArea,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
     QTabWidget, QSplitter, QFrame, QRadioButton, QButtonGroup,
-    QSizePolicy
+    QSizePolicy, QDialog
 )
 from py_project_init.core.generator import TemplateManager
 from py_project_init.core.icon_utils import (
@@ -49,6 +49,7 @@ from py_project_init.ui.dialogs import (
     AiAdvisorDialog,
     ToolInstallDialog,
 )
+from py_project_init.ui.pyico_dialog import PyIcoDialog
 
 CHECKED_TOOLS = ["git", "uv", "cargo", "npm", "go", "dotnet", "cmake", "java", "adb", "godot"]
 _VALID_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
@@ -348,6 +349,13 @@ class MainWindow(QMainWindow):
         preview_action.triggered.connect(self._show_preview)
         tools_menu.addAction(preview_action)
 
+        self.pyico_action = QAction("🎨 Icon-Generator (pyIco)...", self)
+        self.pyico_action.setStatusTip(
+            "Integrierten pyIco Icon-Generator öffnen und ein App-Icon erstellen"
+        )
+        self.pyico_action.triggered.connect(self._open_pyico_dialog)
+        tools_menu.addAction(self.pyico_action)
+
         tools_menu.addSeparator()
 
         ai_advisor_action = QAction("✨ KI-Projektberater & Entscheidungshilfe...", self)
@@ -509,6 +517,13 @@ class MainWindow(QMainWindow):
         self.icon_browse_btn = QPushButton("Icon wählen...")
         self.icon_browse_btn.clicked.connect(self._select_app_icon)
 
+        self.icon_pyico_btn = QPushButton("🎨 pyIco")
+        self.icon_pyico_btn.setToolTip(
+            "Integrierten pyIco Icon-Generator öffnen, um ein .ico-Icon zu erstellen "
+            "und direkt als App-Icon zu übernehmen"
+        )
+        self.icon_pyico_btn.clicked.connect(self._open_pyico_dialog)
+
         self.icon_clear_btn = QPushButton("✖")
         self.icon_clear_btn.setObjectName("toolButton")
         self.icon_clear_btn.setFixedWidth(32)
@@ -519,6 +534,7 @@ class MainWindow(QMainWindow):
         icon_layout.addWidget(self.icon_preview_label)
         icon_layout.addWidget(self.icon_path_input, 1)
         icon_layout.addWidget(self.icon_browse_btn)
+        icon_layout.addWidget(self.icon_pyico_btn)
         icon_layout.addWidget(self.icon_clear_btn)
 
         self.icon_error_label = QLabel()
@@ -2156,6 +2172,28 @@ class MainWindow(QMainWindow):
         if selected:
             self.settings.setValue("last_icon_dir", str(Path(selected).parent))
             self.icon_path_input.setText(selected)
+
+    def _open_pyico_dialog(self) -> None:
+        """Opens the integrated pyIco icon editor and populates the icon field with the created file."""
+        current_icon = self.icon_path_input.text().strip()
+        initial_path = Path(current_icon) if current_icon and Path(current_icon).is_file() else None
+        suggested_name = self.name_input.text().strip() or "icon"
+
+        dialog = PyIcoDialog(
+            parent=self,
+            suggested_name=suggested_name,
+            initial_image_path=initial_path,
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.exported_icon_path is not None:
+            saved_path = str(dialog.exported_icon_path)
+            unchanged = self.icon_path_input.text().strip() == saved_path
+            self.icon_path_input.setText(saved_path)
+            if unchanged:
+                self._on_icon_path_changed(saved_path)
+            self.statusBar().showMessage(
+                f"Icon mit pyIco erstellt und übernommen: {saved_path}",
+                5000,
+            )
 
     def _clear_app_icon(self):
         """Clears the selected optional application icon."""
