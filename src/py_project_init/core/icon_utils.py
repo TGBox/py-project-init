@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import os
+import re
 import struct
+import sys
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +39,46 @@ ICON_FILE_DIALOG_FILTER = (
     "SVG-Vektorgrafiken (*.svg);;"
     "Alle Dateien (*)"
 )
+
+
+_INVALID_ICON_NAME_CHARS = re.compile(r"[^a-zA-Z0-9_-]+")
+
+
+def get_generated_icons_dir() -> Path:
+    """Returns the persistent directory where pyIco-generated icons are stored."""
+    if sys.platform == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app_data:
+            return Path(local_app_data) / "PyProjectInit" / "generated_icons"
+        return Path.home() / ".py-project-init" / "generated_icons"
+    return Path.home() / ".local" / "share" / "py-project-init" / "generated_icons"
+
+
+def build_generated_icon_path(
+    name_hint: str = "icon",
+    output_dir: Path | None = None,
+    timestamp: str | None = None,
+) -> Path:
+    """Builds a unique, sanitized .ico output path inside the managed icons directory."""
+    target_dir = output_dir if output_dir is not None else get_generated_icons_dir()
+    raw_name = (name_hint or "").strip()
+    stem = Path(raw_name).stem if raw_name else "icon"
+    sanitized = _INVALID_ICON_NAME_CHARS.sub("_", stem).strip("_-")
+    if not sanitized:
+        sanitized = "icon"
+    sanitized = sanitized[:64]
+
+    ts = timestamp if timestamp is not None else datetime.now().strftime("%Y%m%d_%H%M%S")
+    candidate = target_dir / f"{sanitized}_{ts}.ico"
+    if not candidate.exists():
+        return candidate
+
+    counter = 2
+    while True:
+        candidate = target_dir / f"{sanitized}_{ts}_{counter}.ico"
+        if not candidate.exists():
+            return candidate
+        counter += 1
 
 
 def _safe_project_name(project_name: str) -> str:

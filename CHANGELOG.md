@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v5.0.0
+
+- 2026-12-26 (1f274fb): feat: add py-ico with full functionality to the project scaffolder app - allows the user to create the icon file that will get added to the project folder, before adding it
+
 ## SemVer v4.0.0
 
-- 2026-12-26 (260a988): feat: add new script to allow each template to create a new tag, link/push the newest progress and create a release from that, including an executable file to download directly
+- 2026-12-26 (0d72a6e): Merge pull request #27 from TGBox/executable-build-script
+- 2026-12-26 (38359b5): feat: add new script to allow each template to create a new tag, link/push the newest progress and create a release from that, including an executable file to download directly
 
 ## SemVer v3.8.0
 
