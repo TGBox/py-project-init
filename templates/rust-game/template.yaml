@@ -32,6 +32,8 @@ file_conditions:
     when: "github_actions"
   - pattern: ".vscode/"
     when: "vscode"
+  - pattern: "build.rs.j2"
+    when: "has_app_icon"
 hooks:
   post_create:
     - ["cargo", "check"]

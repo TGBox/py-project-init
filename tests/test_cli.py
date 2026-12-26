@@ -451,6 +451,55 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("Launcher nicht verfügbar", err.getvalue())
 
+    def test_cli_icon_preview_generate_and_validation(self):
+        """Verifies --icon flag works for preview, generation, and rejects missing files."""
+        icon_path = Path(__file__).resolve().parent.parent / "assets" / "ProjectScaffolder.ico"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Preview includes icon asset
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = run_cli([
+                    "cli_icon_preview",
+                    "-t", "python-gui",
+                    "-p", temp_dir,
+                    "--icon", str(icon_path),
+                    "--preview",
+                ])
+            self.assertEqual(code, 0)
+            self.assertIn("assets/cli_icon_preview.ico", out.getvalue())
+
+            # Full generation copies icon and sets hooks.appicon
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = run_cli([
+                    "cli_icon_app",
+                    "-t", "empty-project",
+                    "-p", temp_dir,
+                    "--icon", str(icon_path),
+                    "--no-agents",
+                ])
+            self.assertEqual(code, 0)
+            target = Path(temp_dir) / "cli_icon_app"
+            self.assertTrue((target / "assets" / "cli_icon_app.ico").is_file())
+            self.assertEqual(
+                subprocess.check_output(
+                    ["git", "config", "--get", "hooks.appicon"], cwd=target, text=True
+                ).strip(),
+                "assets/cli_icon_app.ico",
+            )
+
+            # Missing icon returns exit code 1 with German error
+            err = io.StringIO()
+            with patch("sys.stderr", err):
+                code = run_cli([
+                    "cli_bad_icon",
+                    "-t", "empty-project",
+                    "-p", temp_dir,
+                    "--icon", str(Path(temp_dir) / "missing.ico"),
+                ])
+            self.assertEqual(code, 1)
+            self.assertIn("Ungültiges App-Icon", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

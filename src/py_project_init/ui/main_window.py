@@ -5,7 +5,7 @@ import sys
 import shutil
 from pathlib import Path
 from PySide6.QtCore import QThread, Signal, QSettings, QByteArray, QUrl, Qt, QEvent
-from PySide6.QtGui import QAction, QKeySequence, QDesktopServices, QIcon
+from PySide6.QtGui import QAction, QKeySequence, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QComboBox, QCheckBox, QPushButton, QTextEdit,
@@ -15,6 +15,11 @@ from PySide6.QtWidgets import (
     QSizePolicy
 )
 from py_project_init.core.generator import TemplateManager
+from py_project_init.core.icon_utils import (
+    ICON_FILE_DIALOG_FILTER,
+    load_best_qimage,
+    validate_icon_path,
+)
 from py_project_init.core.launcher import (
     POST_CREATE_TARGETS,
     POST_CREATE_TARGETS_BY_ID,
@@ -468,6 +473,54 @@ class MainWindow(QMainWindow):
         meta_layout.addWidget(self.desc_input)
         meta_layout.addWidget(lbl_path)
         meta_layout.addLayout(path_layout)
+
+        lbl_icon = QLabel("App-Icon (optional):")
+        lbl_icon.setObjectName("formLabel")
+        icon_layout = QHBoxLayout()
+        icon_layout.setSpacing(6)
+
+        self.icon_preview_label = QLabel("🖼️")
+        self.icon_preview_label.setFixedSize(32, 32)
+        self.icon_preview_label.setAlignment(Qt.AlignCenter)
+        self.icon_preview_label.setStyleSheet(
+            "background-color: #1a1b26; border: 1px solid #3b4261; border-radius: 6px; font-size: 16px;"
+        )
+        self.icon_preview_label.setToolTip("Vorschau des ausgewählten App-Icons")
+
+        self.icon_path_input = QLineEdit()
+        self.icon_path_input.setPlaceholderText(
+            "Optional: .ico, .png, .svg, ... (wird im Build als App-Icon genutzt)"
+        )
+        self.icon_path_input.setToolTip(
+            "Optionales App-Icon für das neue Projekt.\n"
+            "Wird beim Erstellen automatisch in das passende Format konvertiert "
+            "und im Build-Schritt (z. B. PyInstaller, .NET, Rust, Godot, Android, Web) eingebunden."
+        )
+        self.icon_path_input.textChanged.connect(self._on_icon_path_changed)
+
+        self.icon_browse_btn = QPushButton("Icon wählen...")
+        self.icon_browse_btn.clicked.connect(self._select_app_icon)
+
+        self.icon_clear_btn = QPushButton("✖")
+        self.icon_clear_btn.setObjectName("toolButton")
+        self.icon_clear_btn.setFixedWidth(32)
+        self.icon_clear_btn.setToolTip("App-Icon entfernen")
+        self.icon_clear_btn.setEnabled(False)
+        self.icon_clear_btn.clicked.connect(self._clear_app_icon)
+
+        icon_layout.addWidget(self.icon_preview_label)
+        icon_layout.addWidget(self.icon_path_input, 1)
+        icon_layout.addWidget(self.icon_browse_btn)
+        icon_layout.addWidget(self.icon_clear_btn)
+
+        self.icon_error_label = QLabel()
+        self.icon_error_label.setStyleSheet("color: #f7768e; font-size: 11px; margin-top: 2px;")
+        self.icon_error_label.setWordWrap(True)
+        self.icon_error_label.setVisible(False)
+
+        meta_layout.addWidget(lbl_icon)
+        meta_layout.addLayout(icon_layout)
+        meta_layout.addWidget(self.icon_error_label)
         tab1_layout.addWidget(meta_group)
 
         # Vorlage & Optionen Box
@@ -1279,6 +1332,13 @@ class MainWindow(QMainWindow):
         elif hasattr(self, "remote_github_rb") and self.remote_github_rb.isChecked():
             features.append("🐙 GitHub")
 
+        if hasattr(self, "icon_path_input"):
+            icon_raw = self.icon_path_input.text().strip()
+            if icon_raw:
+                is_valid, _ = validate_icon_path(icon_raw)
+                if is_valid:
+                    features.append(f"🖼️ Icon: {Path(icon_raw).name}")
+
         if hasattr(self, "auto_open_combo"):
             auto_id = self.auto_open_combo.currentData() or "none"
             if auto_id != "none" and auto_id in POST_CREATE_TARGETS_BY_ID:
@@ -2044,6 +2104,72 @@ class MainWindow(QMainWindow):
         if folder:
             self.path_input.setText(folder)
 
+    # ── App-Icon Auswahl ────────────────────────────────────────────────────
+
+    def _select_app_icon(self):
+        """Opens a file dialog to select an optional application icon."""
+        saved_dir = str(self.settings.value("last_icon_dir", "") or "").strip()
+        current_icon = self.icon_path_input.text().strip()
+        if current_icon and Path(current_icon).parent.is_dir():
+            start_dir = str(Path(current_icon).parent)
+        elif saved_dir and Path(saved_dir).is_dir():
+            start_dir = saved_dir
+        elif self.path_input.text().strip() and Path(self.path_input.text().strip()).is_dir():
+            start_dir = self.path_input.text().strip()
+        else:
+            start_dir = str(Path.home())
+
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            "App-Icon auswählen",
+            start_dir,
+            ICON_FILE_DIALOG_FILTER,
+        )
+        if selected:
+            self.settings.setValue("last_icon_dir", str(Path(selected).parent))
+            self.icon_path_input.setText(selected)
+
+    def _clear_app_icon(self):
+        """Clears the selected optional application icon."""
+        self.icon_path_input.clear()
+
+    def _on_icon_path_changed(self, text: str):
+        """Validates the selected icon path and updates the preview thumbnail."""
+        cleaned = text.strip()
+        self.icon_clear_btn.setEnabled(bool(cleaned))
+
+        if not cleaned:
+            self.icon_preview_label.setPixmap(QPixmap())
+            self.icon_preview_label.setText("🖼️")
+            self.icon_error_label.setVisible(False)
+            self._update_summary()
+            return
+
+        is_valid, error_msg = validate_icon_path(cleaned)
+        if not is_valid:
+            self.icon_preview_label.setPixmap(QPixmap())
+            self.icon_preview_label.setText("⚠")
+            self.icon_error_label.setText(f"⚠ {error_msg}")
+            self.icon_error_label.setVisible(True)
+            self._update_summary()
+            return
+
+        image = load_best_qimage(Path(cleaned), target_size=64)
+        if not image.isNull():
+            pixmap = QPixmap.fromImage(image).scaled(
+                26,
+                26,
+                Qt.KeepAspectRatio,
+                Qt.SmoothTransformation,
+            )
+            self.icon_preview_label.setText("")
+            self.icon_preview_label.setPixmap(pixmap)
+        else:
+            self.icon_preview_label.setPixmap(QPixmap())
+            self.icon_preview_label.setText("🖼️")
+        self.icon_error_label.setVisible(False)
+        self._update_summary()
+
     # ── Generierung & Abbruch ───────────────────────────────────────────────
 
     def _collect_context(self) -> dict:
@@ -2063,6 +2189,7 @@ class MainWindow(QMainWindow):
             "author": self.author_input.text().strip(),
             "author_email": self.email_input.text().strip(),
             "license": license_val,
+            "app_icon_path": self.icon_path_input.text().strip() if hasattr(self, "icon_path_input") else "",
             "custom_scripts": self._get_custom_scripts_dict(),
             "enable_git_hooks": self.git_hooks_enable_cb.isChecked(),
             "enable_git_tags": self.git_tags_enable_cb.isChecked() if hasattr(self, "git_tags_enable_cb") else False,
@@ -2181,6 +2308,13 @@ class MainWindow(QMainWindow):
             context["project_name"] = "preview_project"
             context["project_slug"] = "preview_project"
 
+        icon_raw = context.get("app_icon_path", "")
+        if icon_raw:
+            icon_valid, icon_err = validate_icon_path(icon_raw)
+            if not icon_valid:
+                QMessageBox.warning(self, "Ungültiges App-Icon", icon_err)
+                return
+
         if not self._check_pyqt6_warning(context):
             return
 
@@ -2223,6 +2357,14 @@ class MainWindow(QMainWindow):
             return
 
         context = self._collect_context()
+
+        icon_raw = context.get("app_icon_path", "")
+        if icon_raw:
+            icon_valid, icon_err = validate_icon_path(icon_raw)
+            if not icon_valid:
+                self.log_view.append(f"Fehler: Ungültiges App-Icon – {icon_err}")
+                QMessageBox.warning(self, "Ungültiges App-Icon", icon_err)
+                return
 
         gitlab_cfg = context["gitlab"]
         if gitlab_cfg["enabled"]:

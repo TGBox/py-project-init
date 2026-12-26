@@ -13,6 +13,10 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
+{% if has_app_icon %}
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+{% endif %}
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.{{ app_class_name }}"

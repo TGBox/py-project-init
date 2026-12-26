@@ -1,11 +1,26 @@
+{% if has_app_icon %}
 {% if framework in ["pyside6", "pyqt6"] %}
+import ctypes
+{% endif %}
+from pathlib import Path
 import sys
+{% endif %}
+{% if framework in ["pyside6", "pyqt6"] %}
+{% if not has_app_icon %}
+import sys
+{% endif %}
 
 {% if framework == "pyside6" %}
 from PySide6.QtCore import Qt
+{% if has_app_icon %}
+from PySide6.QtGui import QIcon
+{% endif %}
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
 {% else %}
 from PyQt6.QtCore import Qt
+{% if has_app_icon %}
+from PyQt6.QtGui import QIcon
+{% endif %}
 from PyQt6.QtWidgets import QApplication, QLabel, QMainWindow
 {% endif %}
 {% elif framework == "tkinter" %}
@@ -16,6 +31,17 @@ import wx
 from kivy.app import App
 from kivy.uix.label import Label
 {% endif %}
+{% if has_app_icon %}
+
+
+def _get_app_icon_path() -> Path | None:
+    if getattr(sys, "frozen", False):
+        base_dir = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    else:
+        base_dir = Path(__file__).resolve().parent.parent
+    candidate = base_dir / "{{ app_icon_ico }}"
+    return candidate if candidate.is_file() else None
+{% endif %}
 
 
 {% if framework in ["pyside6", "pyqt6"] %}
@@ -24,12 +50,29 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("{{ project_name }}")
         self.resize(800, 600)
+{% if has_app_icon %}
+        icon_path = _get_app_icon_path()
+        if icon_path is not None:
+            self.setWindowIcon(QIcon(str(icon_path)))
+{% endif %}
         label = QLabel("Hallo aus {{ project_name }}!", alignment=Qt.AlignmentFlag.AlignCenter)
         self.setCentralWidget(label)
 
 
 def main() -> None:
+{% if has_app_icon %}
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("{{ project_slug }}")
+        except (AttributeError, OSError):
+            pass
+{% endif %}
     app = QApplication(sys.argv)
+{% if has_app_icon %}
+    icon_path = _get_app_icon_path()
+    if icon_path is not None:
+        app.setWindowIcon(QIcon(str(icon_path)))
+{% endif %}
     window = MainWindow()
     window.show()
     sys.exit(app.exec())
@@ -38,6 +81,14 @@ def main() -> None:
     root = tk.Tk()
     root.title("{{ project_name }}")
     root.geometry("800x600")
+{% if has_app_icon %}
+    icon_path = _get_app_icon_path()
+    if icon_path is not None:
+        try:
+            root.iconbitmap(str(icon_path))
+        except tk.TclError:
+            pass
+{% endif %}
     label = tk.Label(root, text="Hallo aus {{ project_name }}!", font=("Arial", 18))
     label.pack(expand=True)
     root.mainloop()
@@ -45,6 +96,11 @@ def main() -> None:
 class MainFrame(wx.Frame):
     def __init__(self):
         super().__init__(None, title="{{ project_name }}", size=(800, 600))
+{% if has_app_icon %}
+        icon_path = _get_app_icon_path()
+        if icon_path is not None:
+            self.SetIcon(wx.Icon(str(icon_path), wx.BITMAP_TYPE_ICO))
+{% endif %}
         panel = wx.Panel(self)
         sizer = wx.BoxSizer(wx.VERTICAL)
         label = wx.StaticText(panel, label="Hallo aus {{ project_name }}!")
@@ -60,6 +116,11 @@ def main() -> None:
 {% elif framework == "kivy" %}
 class {{ project_name | replace("-", "_") | replace(" ", "_") | title }}App(App):
     def build(self):
+{% if has_app_icon %}
+        icon_path = _get_app_icon_path()
+        if icon_path is not None:
+            self.icon = str(icon_path)
+{% endif %}
         return Label(text="Hallo aus {{ project_name }}!")
 
 

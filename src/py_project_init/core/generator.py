@@ -8,6 +8,11 @@ import yaml
 from jinja2 import Environment, FileSystemLoader
 from py_project_init.core.github import GitHubClient, GitHubError
 from py_project_init.core.gitlab import GitLabClient, GitLabError
+from py_project_init.core.icon_utils import (
+    compute_icon_context,
+    get_planned_icon_entries,
+    write_project_icon_files,
+)
 from py_project_init.core.subprocess_utils import hidden_subprocess_kwargs
 
 
@@ -252,6 +257,7 @@ class TemplateManager:
                 yaml_lint_cmd=yaml_lint_cmd,
                 enable_lint_gate=enable_lint_gate,
                 lint_cmd=lint_cmd,
+                app_icon=context.get("app_icon_ico") or None,
             )
 
         # 4. Agenten-Konfiguration (.agents/ & AGENTS.md)
@@ -337,6 +343,21 @@ class TemplateManager:
                     log_callback(f"Bereinigt: Temporäres uv-Modulverzeichnis 'src/{slug_name}' entfernt.")
                 except OSError:
                     pass
+
+        # 5b. Optional: App-Icon kopieren/konvertieren
+        if context.get("has_app_icon") and context.get("app_icon_path"):
+            check_cancel()
+            try:
+                write_project_icon_files(
+                    Path(context["app_icon_path"]),
+                    target_dir,
+                    template_id,
+                    str(context.get("project_name") or target_dir.name),
+                    log_callback=log_callback,
+                )
+            except Exception as exc:
+                log_callback(f"✖ Fehler beim Einbinden des App-Icons: {exc}")
+                problems.append(f"App-Icon: {exc}")
 
         # 6. Optionale Post-Create Hooks (z.B. uv sync, npm install, cargo check)
         hooks = template_meta.get("hooks", {}).get("post_create", [])
@@ -771,6 +792,13 @@ class TemplateManager:
             else:
                 ctx["target_sdk"] = str(ctx["target_sdk"])
 
+        icon_ctx = compute_icon_context(
+            ctx.get("app_icon_path"),
+            template_meta.get("id", ""),
+            str(ctx.get("project_name") or ""),
+        )
+        ctx.update(icon_ctx)
+
         return ctx
 
     def _should_include(self, rel_path: Path, filename: str, conditions: list[dict], context: dict) -> bool:
@@ -849,6 +877,7 @@ class TemplateManager:
         yaml_lint_cmd: str | None = None,
         enable_lint_gate: bool = False,
         lint_cmd: str | None = None,
+        app_icon: str | None = None,
     ):
         """Copies selected git hooks to .git/hooks/, sets executable permissions, and configures tags/smart tests/build/deploy/linters if enabled."""
         git_hooks_dir = target_dir / ".git" / "hooks"
@@ -1249,6 +1278,20 @@ class TemplateManager:
             except Exception:
                 pass
 
+        if app_icon and app_icon.strip():
+            try:
+                self._run_hidden(
+                    ["git", "config", "hooks.appicon", app_icon.strip()],
+                    cwd=target_dir,
+                    check=False,
+                    capture_output=True,
+                )
+                log_callback(
+                    f"Git-Konfiguration: App-Icon für Build-Hook (hooks.appicon='{app_icon.strip()}') gesetzt."
+                )
+            except Exception as e:
+                log_callback(f"Warnung: hooks.appicon konnte nicht gesetzt werden: {e}")
+
 
     def _log_protected_branch_hint(self, target_dir: Path, log_callback):
         """Logs a warning when pre-push protection is active and the current branch is main or master."""
@@ -1525,6 +1568,29 @@ class TemplateManager:
                         "source": f"Template ({file})"
                     }
 
+        # 5. Optional app icon files
+        if context.get("has_app_icon") and context.get("app_icon_path"):
+            planned_icons = get_planned_icon_entries(
+                Path(context["app_icon_path"]),
+                template_id,
+                str(context.get("project_name") or "app"),
+            )
+            for rel_icon_path, desc in planned_icons.items():
+                parts = rel_icon_path.split("/")
+                for idx in range(1, len(parts)):
+                    parent_dir = "/".join(parts[:idx])
+                    if parent_dir not in files_map:
+                        files_map[parent_dir] = {
+                            "is_dir": True,
+                            "content": None,
+                            "source": "App-Icon",
+                        }
+                files_map[rel_icon_path] = {
+                    "is_dir": False,
+                    "content": f"[{desc}]\nQuelle: {context['app_icon_path']}",
+                    "source": "App-Icon",
+                }
+
         return files_map
 
     def retrofit_hooks(
@@ -1551,6 +1617,7 @@ class TemplateManager:
         yaml_lint_cmd: str | None = None,
         enable_lint_gate: bool = False,
         lint_cmd: str | None = None,
+        app_icon: str | None = None,
     ):
         """Retrofits git hooks into an existing project folder."""
         self._init_git_repo(target_dir, log_callback)
@@ -1577,6 +1644,7 @@ class TemplateManager:
             yaml_lint_cmd=yaml_lint_cmd,
             enable_lint_gate=enable_lint_gate,
             lint_cmd=lint_cmd,
+            app_icon=app_icon,
         )
         if "pre-push" in selected_hooks:
             self._log_protected_branch_hint(target_dir, log_callback)

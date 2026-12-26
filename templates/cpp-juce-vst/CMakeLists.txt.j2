@@ -54,6 +54,9 @@ juce_add_plugin(${PROJECT_NAME}
     PLUGIN_CODE "Vst1"
     FORMATS ${PLUGIN_FORMATS}
     PRODUCT_NAME "{{ project_name }}"
+{% if has_app_icon %}
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/{{ app_icon_png }}"
+{% endif %}
 )
 
 juce_generate_juce_header(${PROJECT_NAME})

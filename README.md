@@ -47,6 +47,10 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Vollständige Steuerung über die Kommandozeile für Scripting und CI/CD ohne GUI-Zwang.
 - **System-Tool-Prüfung & 1-Klick-Installation:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`, `cmake`, `java`, `adb`, `godot`) im System-PATH. Fehlende (rot markierte) Werkzeuge lassen sich per Klick direkt über Paketmanager (`winget`, `Scoop`, `Chocolatey`, `Homebrew`, `APT`/`DNF`) oder die offizielle Download-Seite installieren – inklusive automatischer `PATH`-Aktualisierung.
 - **Echtzeit-Validierung:** Sofortige Prüfung des Projektnamens auf Konventionen (nur Buchstaben, Ziffern, `-` und `_`, muss mit einem Buchstaben beginnen).
+- **Optionales App-Icon (Build-Integration):**
+  - Direkt in der GUI (Tab 1, inkl. Vorschau) oder per CLI-Flag `--icon <pfad>` kann optional ein Icon (`.ico`, `.png`, `.svg`, `.icns`, `.jpg`, `.jpeg`, `.bmp`, `.webp`) ausgewählt werden.
+  - Das Icon wird automatisch in das passende Format konvertiert (u. a. Multi-Resolution-`.ico`, PNG, Android `mipmap-*`-Größen, Unity `.meta`) und im jeweiligen Build-Schritt bzw. App-Manifest eingebunden (`python-gui`, `python-cli`, `python-game`, `.NET`, `Rust`, `Godot`, `Android`, `Web`, `Ghostscript WASM`, `VS Code Extension`, `C++ JUCE VST`, `Unity`).
+  - Der `pre-push`-Build-Hook (`hooks.buildexe`) nutzt automatisch `src/build.py` bzw. `hooks.appicon` / `assets/*.ico`.
 - **Optimierte Pipeline (`uv init` → `uv venv` → `git init`):**
   - Deklarative `pre_init`-Hooks in `template.yaml` (z. B. automatisches `uv init` und `uv venv`).
   - Beibehaltung der durch `uv init` erzeugten `.gitignore` kombiniert mit Template-spezifischen Ignore-Einträgen.

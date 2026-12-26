@@ -23,3 +23,8 @@ gtk4 = "0.9"
 [[bin]]
 name = "{{ project_name }}"
 path = "src/main.rs"
+{% if has_app_icon %}
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+{% endif %}

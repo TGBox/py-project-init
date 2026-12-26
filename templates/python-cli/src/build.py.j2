@@ -1,9 +1,26 @@
+{% if has_app_icon %}
+from pathlib import Path
+{% endif %}
 import sys
 
 import PyInstaller.__main__
 
 
 def main() -> None:
+{% if has_app_icon %}
+    if len(sys.argv) > 1:
+        args = sys.argv[1:]
+    else:
+        args = [
+            "--noconfirm",
+            "--onedir",
+            "--console",
+        ]
+        icon_path = Path("{{ app_icon_ico }}")
+        if icon_path.is_file():
+            args.extend(["--icon", str(icon_path)])
+        args.extend(["src/main.py", "--name", "{{ project_name }}"])
+{% else %}
     args = sys.argv[1:] if len(sys.argv) > 1 else [
         "--noconfirm",
         "--onedir",
@@ -12,6 +29,7 @@ def main() -> None:
         "--name",
         "{{ project_name }}",
     ]
+{% endif %}
     PyInstaller.__main__.run(args)
 
 
