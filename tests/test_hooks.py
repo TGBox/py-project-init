@@ -1033,10 +1033,11 @@ class TestGitHooks(unittest.TestCase):
             self.assertEqual(res_ok.returncode, 0, f"Valid markdown failed: {res_ok.stderr}")
             self.assertIn("Markdown-Linting aktiv", res_ok.stdout)
 
-            # 2. Malformed markdown with unclosed code fence fails
+            # 2. Malformed markdown with unclosed code fence and bad header fails and lists exact files
             (proj / "DOCS.md").write_text("# Docs\n\n```python\nprint('unclosed')\n", encoding="utf-8")
+            (proj / "NOTES.md").write_text("#BadHeader\n", encoding="utf-8")
             subprocess.run(["git", "add", "."], cwd=proj, check=True)
-            subprocess.run(["git", "commit", "-m", "docs: broken fence"], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "docs: broken fence and header"], cwd=proj, check=True)
             bad_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj, text=True).strip()
             push_bad = f"refs/heads/feature/docs {bad_sha} refs/heads/feature/docs {sha}\n"
 
@@ -1052,6 +1053,11 @@ class TestGitHooks(unittest.TestCase):
             )
             self.assertNotEqual(res_bad.returncode, 0, "Push with broken markdown should fail")
             self.assertIn("Ungeschlossener Code-Block", res_bad.stderr + res_bad.stdout)
+            self.assertIn("FEHLER in DOCS.md:", res_bad.stderr)
+            self.assertIn("FEHLER in NOTES.md:", res_bad.stderr)
+            self.assertIn("FEHLER: 2 fehlerhafte Markdown-Datei(en) gefunden:", res_bad.stderr)
+            self.assertIn("  - DOCS.md", res_bad.stderr)
+            self.assertIn("  - NOTES.md", res_bad.stderr)
 
             # 3. Disabling markdown linter allows push
             subprocess.run(["git", "config", "hooks.markdownlint", "false"], cwd=proj, check=True)
@@ -1118,6 +1124,8 @@ class TestGitHooks(unittest.TestCase):
             )
             self.assertNotEqual(res_bad.returncode, 0, "Corrupted JSON push should fail")
             self.assertIn("FEHLER in data.json", res_bad.stderr + res_bad.stdout)
+            self.assertIn("FEHLER: 1 fehlerhafte JSON-Datei(en) gefunden:", res_bad.stderr)
+            self.assertIn("  - data.json", res_bad.stderr)
 
             # 3. Disabling json linter allows push
             subprocess.run(["git", "config", "hooks.jsonlint", "false"], cwd=proj, check=True)
@@ -1544,6 +1552,238 @@ class TestGitHooks(unittest.TestCase):
             self.assertIn("Pre-Push-Hook", combined)
             self.assertIn("git add", combined)
             self.assertIn("git commit", combined)
+
+    def _build_broken_python_env(self, stub_dir: Path, fake_uv_python: str | None = None) -> dict[str, str]:
+        """Builds an env whose PATH exposes broken Windows Store-like python3/python stubs and Git utilities only."""
+        stub_dir.mkdir(parents=True, exist_ok=True)
+        store_msg = (
+            "Python was not found; run without arguments to install from the Microsoft Store, "
+            "or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases."
+        )
+        for name in ("python3", "python"):
+            script = stub_dir / name
+            with open(script, "w", encoding="utf-8", newline="\n") as f:
+                f.write(f'#!/usr/bin/env bash\necho "{store_msg}" >&2\nexit 49\n')
+            script.chmod(0o755)
+
+        if fake_uv_python is not None:
+            uv_script = stub_dir / "uv"
+            escaped_py = fake_uv_python.replace("\\", "\\\\").replace('"', '\\"')
+            with open(uv_script, "w", encoding="utf-8", newline="\n") as f:
+                f.write(
+                    '#!/usr/bin/env bash\n'
+                    'if [ "$1" = "python" ] && [ "$2" = "find" ]; then\n'
+                    f'    printf "%s\\r\\n" "{escaped_py}"\n'
+                    '    exit 0\n'
+                    'fi\n'
+                    'exit 1\n'
+                )
+            uv_script.chmod(0o755)
+
+        if os.name == "nt":
+            git_root = Path(self.bash).parent.parent
+            path_parts = [
+                str(stub_dir),
+                str(git_root / "cmd"),
+                str(git_root / "mingw64" / "bin"),
+                str(git_root / "usr" / "bin"),
+            ]
+        else:
+            path_parts = [str(stub_dir), "/usr/bin", "/bin"]
+
+        env = os.environ.copy()
+        env["PATH"] = os.pathsep.join(path_parts)
+        return env
+
+    def test_pre_push_markdown_and_json_with_broken_python_stubs_no_uv(self):
+        """Verifies pre-push uses awk for Markdown and cleanly skips JSON when Python stubs fail and uv is absent."""
+        hook_path = self.hooks_dir / "pre-push"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            proj = base / "godot_app"
+            proj.mkdir()
+            env = self._build_broken_python_env(base / "stub_bin")
+
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+
+            (proj / "README.md").write_text("# Tubular\n\nValid markdown file.\n", encoding="utf-8")
+            (proj / "config.json").write_text('{"ok": true}\n', encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "chore: initial commit"], cwd=proj, check=True)
+            sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj, text=True).strip()
+
+            subprocess.run(["git", "checkout", "-b", "feature/webview-adfree"], cwd=proj, check=True)
+            push_input = f"refs/heads/feature/webview-adfree {sha} refs/heads/feature/webview-adfree 0000000000000000000000000000000000000000\n"
+
+            res_ok = subprocess.run(
+                [self.bash, str(hook_path), "origin", "https://example.com/repo.git"],
+                input=push_input,
+                cwd=proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            combined_ok = res_ok.stdout + res_ok.stderr
+            self.assertEqual(res_ok.returncode, 0, f"pre-push failed with valid files: {res_ok.stderr}\n{res_ok.stdout}")
+            self.assertNotIn("Python was not found", combined_ok)
+            self.assertIn("Markdown-Linting erfolgreich abgeschlossen", res_ok.stdout)
+            self.assertIn("JSON-Linting wird übersprungen", res_ok.stdout)
+
+            # Malformed Markdown should be caught by the awk fallback
+            (proj / "DOCS.md").write_text("#Header\n\n[broken]()\n\n```gdscript\npass\n", encoding="utf-8")
+            subprocess.run(["git", "add", "DOCS.md"], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "docs: add broken markdown"], cwd=proj, check=True)
+            bad_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj, text=True).strip()
+            push_bad = f"refs/heads/feature/webview-adfree {bad_sha} refs/heads/feature/webview-adfree {sha}\n"
+
+            res_bad = subprocess.run(
+                [self.bash, str(hook_path), "origin", "https://example.com/repo.git"],
+                input=push_bad,
+                cwd=proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            combined_bad = res_bad.stdout + res_bad.stderr
+            self.assertNotEqual(res_bad.returncode, 0, "awk fallback should reject malformed markdown")
+            self.assertNotIn("Python was not found", combined_bad)
+            self.assertIn("Überschrift ohne Leerzeichen", combined_bad)
+            self.assertIn("Leeres Link-Ziel", combined_bad)
+            self.assertIn("Ungeschlossener Code-Block", combined_bad)
+            self.assertIn("FEHLER: 1 fehlerhafte Markdown-Datei(en) gefunden:", res_bad.stderr)
+            self.assertIn("  - DOCS.md", res_bad.stderr)
+
+    def test_pre_push_resolves_python_via_uv_when_stubs_fail(self):
+        """Verifies pre-push falls back to uv python find (including CRLF stripping) when python3/python stubs fail."""
+        import sys
+
+        hook_path = self.hooks_dir / "pre-push"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            proj = base / "godot_uv_app"
+            proj.mkdir()
+            env = self._build_broken_python_env(base / "stub_bin", fake_uv_python=sys.executable)
+
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "hooks.renewtagonpush", "true"], cwd=proj, check=True)
+
+            (proj / "project.godot").write_text(
+                'config_version=5\n\n[application]\n\nconfig/name="Tubular"\nconfig/version="0.1.0"\n',
+                encoding="utf-8",
+            )
+            (proj / "README.md").write_text("# Tubular\n\nAll good.\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "chore: init godot project"], cwd=proj, check=True)
+            sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj, text=True).strip()
+
+            subprocess.run(["git", "checkout", "-b", "feature/uv-fallback"], cwd=proj, check=True)
+            push_input = f"refs/heads/feature/uv-fallback {sha} refs/heads/feature/uv-fallback 0000000000000000000000000000000000000000\n"
+
+            res_ok = subprocess.run(
+                [self.bash, str(hook_path), "origin", "https://example.com/repo.git"],
+                input=push_input,
+                cwd=proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            combined_ok = res_ok.stdout + res_ok.stderr
+            self.assertEqual(res_ok.returncode, 0, f"pre-push failed with uv fallback: {res_ok.stderr}\n{res_ok.stdout}")
+            self.assertNotIn("Python was not found", combined_ok)
+            tags = subprocess.check_output(["git", "tag", "-l"], cwd=proj, text=True).splitlines()
+            self.assertIn("v0.1.0", tags)
+
+            # Invalid JSON must be caught by the uv-resolved Python interpreter
+            (proj / "broken.json").write_text('{"invalid": [1, 2, }', encoding="utf-8")
+            subprocess.run(["git", "add", "broken.json"], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "chore: add broken json"], cwd=proj, check=True)
+            bad_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj, text=True).strip()
+            push_bad = f"refs/heads/feature/uv-fallback {bad_sha} refs/heads/feature/uv-fallback {sha}\n"
+
+            res_bad = subprocess.run(
+                [self.bash, str(hook_path), "origin", "https://example.com/repo.git"],
+                input=push_bad,
+                cwd=proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            combined_bad = res_bad.stdout + res_bad.stderr
+            self.assertNotEqual(res_bad.returncode, 0, "uv-resolved Python should reject broken JSON")
+            self.assertNotIn("Python was not found", combined_bad)
+            self.assertIn("FEHLER in broken.json", combined_bad)
+
+    def test_post_commit_with_broken_python_stubs_and_uv_fallback(self):
+        """Verifies post-commit skips cleanly when no Python works and bumps/generates changelog via uv fallback."""
+        import sys
+
+        post_commit_hook = self.hooks_dir / "post-commit"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            proj = base / "godot_pc_app"
+            proj.mkdir()
+
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+            (proj / "project.godot").write_text(
+                'config_version=5\n\n[application]\n\nconfig/name="Tubular"\nconfig/version="0.1.0"\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "feat: initial godot setup"], cwd=proj, check=True)
+
+            # 1. Broken python stubs and no uv -> graceful warning and exit 0
+            env_no_uv = self._build_broken_python_env(base / "stub_no_uv")
+            env_no_uv["GIT_HOOKS_NON_INTERACTIVE"] = "1"
+            res_skip = subprocess.run(
+                [self.bash, str(post_commit_hook)],
+                cwd=proj,
+                env=env_no_uv,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            self.assertEqual(res_skip.returncode, 0, f"post-commit failed without Python: {res_skip.stderr}")
+            self.assertNotIn("Python was not found", res_skip.stdout + res_skip.stderr)
+            self.assertIn("Keine funktionierende Python-Installation gefunden", res_skip.stderr)
+            self.assertIn('config/version="0.1.0"', (proj / "project.godot").read_text(encoding="utf-8"))
+
+            # 2. Broken python stubs with fake uv -> bumps project.godot and creates CHANGELOG.md
+            env_with_uv = self._build_broken_python_env(base / "stub_with_uv", fake_uv_python=sys.executable)
+            env_with_uv["GIT_HOOKS_NON_INTERACTIVE"] = "1"
+            res_uv = subprocess.run(
+                [self.bash, str(post_commit_hook)],
+                cwd=proj,
+                env=env_with_uv,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            self.assertEqual(res_uv.returncode, 0, f"post-commit failed with uv fallback: {res_uv.stderr}")
+            self.assertNotIn("Python was not found", res_uv.stdout + res_uv.stderr)
+            self.assertIn('config/version="0.2.0"', (proj / "project.godot").read_text(encoding="utf-8"))
+            self.assertIn("## SemVer v0.2.0", (proj / "CHANGELOG.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

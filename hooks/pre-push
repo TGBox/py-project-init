@@ -26,13 +26,24 @@ while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA; do
 done
 
 # Ermittle zentral verfügbare Python-Binary für Hilfsskripte
-PYTHON_BIN="python3"
+PYTHON_BIN=""
 if command -v python3 >/dev/null 2>&1 && python3 -c "import sys" >/dev/null 2>&1; then
     PYTHON_BIN="python3"
 elif command -v python >/dev/null 2>&1 && python -c "import sys" >/dev/null 2>&1; then
     PYTHON_BIN="python"
 elif command -v py >/dev/null 2>&1 && py -c "import sys" >/dev/null 2>&1; then
     PYTHON_BIN="py"
+elif [ -x ".venv/Scripts/python.exe" ] && ".venv/Scripts/python.exe" -c "import sys" >/dev/null 2>&1; then
+    PYTHON_BIN=".venv/Scripts/python.exe"
+elif [ -x ".venv/bin/python" ] && ".venv/bin/python" -c "import sys" >/dev/null 2>&1; then
+    PYTHON_BIN=".venv/bin/python"
+elif command -v uv >/dev/null 2>&1; then
+    UV_PY=$(uv python find --no-python-downloads --no-project 2>/dev/null || uv python find --no-python-downloads 2>/dev/null || true)
+    UV_PY="${UV_PY%%$'\n'*}"
+    UV_PY="${UV_PY%$'\r'}"
+    if [ -n "$UV_PY" ] && "$UV_PY" -c "import sys" >/dev/null 2>&1; then
+        PYTHON_BIN="$UV_PY"
+    fi
 fi
 
 # -----------------------------------------------------------------------------
@@ -146,13 +157,18 @@ if [ "$HOOK_MARKDOWN_LINT" = "true" ]; then
             }
             echo "✔ Markdown-Linting erfolgreich abgeschlossen."
         else
-            echo "Prüfe Markdown-Dateien auf Formatierung und Syntax..."
-            MD_ERRORS=0
-            for mf in $MD_FILES; do
-                if [ -f "$mf" ]; then
-                    if [ -n "$PYTHON_BIN" ]; then
-                        set +e
-                        MD_OUT=$("$PYTHON_BIN" - "$mf" << 'PYEOF' 2>&1
+            if [ -z "$PYTHON_BIN" ] && ! command -v awk >/dev/null 2>&1; then
+                echo "Hinweis: Kein Markdown-Linter (markdownlint/pymarkdown/Python/awk) verfügbar – Markdown-Linting wird übersprungen."
+            else
+                echo "Prüfe Markdown-Dateien auf Formatierung und Syntax..."
+                MD_ERRORS=0
+                FAILED_MD_FILES=()
+                while IFS= read -r mf; do
+                    [ -z "$mf" ] && continue
+                    if [ -f "$mf" ]; then
+                        if [ -n "$PYTHON_BIN" ]; then
+                            set +e
+                            MD_OUT=$("$PYTHON_BIN" - "$mf" << 'PYEOF' 2>&1
 import sys, re
 path = sys.argv[1]
 errors = []
@@ -191,20 +207,80 @@ if errors:
     sys.exit(1)
 PYEOF
 )
-                        MD_STATUS=$?
-                        set -e
-                        if [ $MD_STATUS -ne 0 ]; then
-                            echo "$MD_OUT" >&2
-                            MD_ERRORS=$((MD_ERRORS + 1))
+                            MD_STATUS=$?
+                            set -e
+                            if [ $MD_STATUS -ne 0 ]; then
+                                if [ -z "$MD_OUT" ]; then
+                                    echo "FEHLER in $mf: Prüfung fehlgeschlagen (Exit-Code $MD_STATUS)." >&2
+                                elif [[ "$MD_OUT" != *"$mf"* ]]; then
+                                    echo "FEHLER in $mf:" >&2
+                                    echo "$MD_OUT" >&2
+                                else
+                                    echo "$MD_OUT" >&2
+                                fi
+                                FAILED_MD_FILES+=("$mf")
+                                MD_ERRORS=$((MD_ERRORS + 1))
+                            fi
+                        else
+                            set +e
+                            MD_OUT=$(awk -v path="$mf" '
+BEGIN { in_code = 0; fence = ""; err_count = 0 }
+{
+    line = $0
+    sub(/\r$/, "", line)
+    stripped = line
+    gsub(/^[[:space:]]+|[[:space:]]+$/, "", stripped)
+    if (substr(stripped, 1, 3) == "```" || substr(stripped, 1, 3) == "~~~") {
+        curr = substr(stripped, 1, 3)
+        if (!in_code) { in_code = 1; fence = curr }
+        else if (curr == fence) { in_code = 0 }
+    } else if (!in_code) {
+        if (stripped ~ /^#{1,6}[^#[:space:]]/) {
+            errs[++err_count] = "Zeile " NR ": Überschrift ohne Leerzeichen nach \047#\047 (\047" substr(stripped, 1, 20) "...\047)."
+        }
+        if (stripped ~ /\[[^]]+\]\([[:space:]]*\)/ || stripped ~ /\[[^]]+\]\([[:space:]]*<>[[:space:]]*\)/) {
+            errs[++err_count] = "Zeile " NR ": Leeres Link-Ziel \047[text]()\047."
+        }
+    }
+}
+END {
+    if (in_code) {
+        errs[++err_count] = "Ungeschlossener Code-Block (fehlender abschließender Code-Fence ```)."
+    }
+    if (err_count > 0) {
+        print "FEHLER in " path ":"
+        for (i = 1; i <= err_count; i++) print "  - " errs[i]
+        exit 1
+    }
+}
+' "$mf" 2>&1)
+                            MD_STATUS=$?
+                            set -e
+                            if [ $MD_STATUS -ne 0 ]; then
+                                if [ -z "$MD_OUT" ]; then
+                                    echo "FEHLER in $mf: Prüfung fehlgeschlagen (Exit-Code $MD_STATUS)." >&2
+                                elif [[ "$MD_OUT" != *"$mf"* ]]; then
+                                    echo "FEHLER in $mf:" >&2
+                                    echo "$MD_OUT" >&2
+                                else
+                                    echo "$MD_OUT" >&2
+                                fi
+                                FAILED_MD_FILES+=("$mf")
+                                MD_ERRORS=$((MD_ERRORS + 1))
+                            fi
                         fi
                     fi
+                done <<< "$MD_FILES"
+                if [ $MD_ERRORS -ne 0 ]; then
+                    echo "FEHLER: $MD_ERRORS fehlerhafte Markdown-Datei(en) gefunden:" >&2
+                    for failed_file in "${FAILED_MD_FILES[@]}"; do
+                        echo "  - $failed_file" >&2
+                    done
+                    echo "Push abgebrochen." >&2
+                    exit 1
                 fi
-            done
-            if [ $MD_ERRORS -ne 0 ]; then
-                echo "FEHLER: $MD_ERRORS fehlerhafte Markdown-Datei(en) gefunden. Push abgebrochen." >&2
-                exit 1
+                echo "✔ Markdown-Linting erfolgreich abgeschlossen (alle Markdown-Dateien valide)."
             fi
-            echo "✔ Markdown-Linting erfolgreich abgeschlossen (alle Markdown-Dateien valide)."
         fi
         echo "----------------------------------------------------------------"
     fi
@@ -243,13 +319,18 @@ if [ "$HOOK_JSON_LINT" = "true" ]; then
             fi
             echo "✔ Benutzerdefinierter JSON-Linter erfolgreich abgeschlossen."
         else
-            echo "Prüfe JSON-Dateien auf syntaktische Gültigkeit..."
-            JSON_ERRORS=0
-            for jf in $JSON_FILES; do
-                if [ -f "$jf" ]; then
-                    if [ -n "$PYTHON_BIN" ]; then
-                        set +e
-                        JSON_OUT=$("$PYTHON_BIN" - "$jf" << 'PYEOF' 2>&1
+            if [ -z "$PYTHON_BIN" ] && ! command -v jq >/dev/null 2>&1 && ! command -v node >/dev/null 2>&1; then
+                echo "Hinweis: Kein JSON-Validator (Python, jq oder Node.js) verfügbar – JSON-Linting wird übersprungen."
+            else
+                echo "Prüfe JSON-Dateien auf syntaktische Gültigkeit..."
+                JSON_ERRORS=0
+                FAILED_JSON_FILES=()
+                while IFS= read -r jf; do
+                    [ -z "$jf" ] && continue
+                    if [ -f "$jf" ]; then
+                        if [ -n "$PYTHON_BIN" ]; then
+                            set +e
+                            JSON_OUT=$("$PYTHON_BIN" - "$jf" << 'PYEOF' 2>&1
 import sys, json
 path = sys.argv[1]
 try:
@@ -266,25 +347,56 @@ except Exception as e:
     sys.exit(1)
 PYEOF
 )
-                        JSON_STATUS=$?
-                        set -e
-                        if [ $JSON_STATUS -ne 0 ]; then
-                            echo "$JSON_OUT" >&2
-                            JSON_ERRORS=$((JSON_ERRORS + 1))
-                        fi
-                    elif command -v jq >/dev/null 2>&1; then
-                        if ! jq . "$jf" >/dev/null 2>&1; then
-                            echo "FEHLER in $jf: Ungültige JSON-Syntax." >&2
-                            JSON_ERRORS=$((JSON_ERRORS + 1))
+                            JSON_STATUS=$?
+                            set -e
+                            if [ $JSON_STATUS -ne 0 ]; then
+                                if [ -z "$JSON_OUT" ]; then
+                                    echo "FEHLER in $jf: Prüfung fehlgeschlagen (Exit-Code $JSON_STATUS)." >&2
+                                elif [[ "$JSON_OUT" != *"$jf"* ]]; then
+                                    echo "FEHLER in $jf:" >&2
+                                    echo "$JSON_OUT" >&2
+                                else
+                                    echo "$JSON_OUT" >&2
+                                fi
+                                FAILED_JSON_FILES+=("$jf")
+                                JSON_ERRORS=$((JSON_ERRORS + 1))
+                            fi
+                        elif command -v jq >/dev/null 2>&1; then
+                            if ! jq . "$jf" >/dev/null 2>&1; then
+                                echo "FEHLER in $jf: Ungültige JSON-Syntax." >&2
+                                FAILED_JSON_FILES+=("$jf")
+                                JSON_ERRORS=$((JSON_ERRORS + 1))
+                            fi
+                        elif command -v node >/dev/null 2>&1; then
+                            set +e
+                            JSON_OUT=$(node -e "const fs=require('fs'); try { JSON.parse(fs.readFileSync(process.argv[1],'utf8')); } catch (e) { console.error('FEHLER in ' + process.argv[1] + ': ' + e.message); process.exit(1); }" "$jf" 2>&1)
+                            JSON_STATUS=$?
+                            set -e
+                            if [ $JSON_STATUS -ne 0 ]; then
+                                if [ -z "$JSON_OUT" ]; then
+                                    echo "FEHLER in $jf: Prüfung fehlgeschlagen (Exit-Code $JSON_STATUS)." >&2
+                                elif [[ "$JSON_OUT" != *"$jf"* ]]; then
+                                    echo "FEHLER in $jf:" >&2
+                                    echo "$JSON_OUT" >&2
+                                else
+                                    echo "$JSON_OUT" >&2
+                                fi
+                                FAILED_JSON_FILES+=("$jf")
+                                JSON_ERRORS=$((JSON_ERRORS + 1))
+                            fi
                         fi
                     fi
+                done <<< "$JSON_FILES"
+                if [ $JSON_ERRORS -ne 0 ]; then
+                    echo "FEHLER: $JSON_ERRORS fehlerhafte JSON-Datei(en) gefunden:" >&2
+                    for failed_file in "${FAILED_JSON_FILES[@]}"; do
+                        echo "  - $failed_file" >&2
+                    done
+                    echo "Push abgebrochen." >&2
+                    exit 1
                 fi
-            done
-            if [ $JSON_ERRORS -ne 0 ]; then
-                echo "FEHLER: $JSON_ERRORS fehlerhafte JSON-Datei(en) gefunden. Push abgebrochen." >&2
-                exit 1
+                echo "✔ JSON-Linting erfolgreich abgeschlossen (alle JSON-Dateien valide)."
             fi
-            echo "✔ JSON-Linting erfolgreich abgeschlossen (alle JSON-Dateien valide)."
         fi
         echo "----------------------------------------------------------------"
     fi
@@ -329,7 +441,9 @@ if [ "$HOOK_YAML_LINT" = "true" ] && [ "$GIT_PRE_PUSH_SKIP_LINTERS" != "1" ]; th
         elif [ -n "$PYTHON_BIN" ]; then
             echo "Prüfe YAML-Dateien auf syntaktische Gültigkeit..."
             YAML_ERRORS=0
-            for yf in $YAML_FILES; do
+            FAILED_YAML_FILES=()
+            while IFS= read -r yf; do
+                [ -z "$yf" ] && continue
                 if [ -f "$yf" ]; then
                     set +e
                     YAML_OUT=$("$PYTHON_BIN" - "$yf" << 'PYEOF' 2>&1
@@ -349,16 +463,30 @@ PYEOF
                     YAML_STATUS=$?
                     set -e
                     if [ $YAML_STATUS -ne 0 ]; then
-                        echo "$YAML_OUT" >&2
+                        if [ -z "$YAML_OUT" ]; then
+                            echo "FEHLER in $yf: Prüfung fehlgeschlagen (Exit-Code $YAML_STATUS)." >&2
+                        elif [[ "$YAML_OUT" != *"$yf"* ]]; then
+                            echo "FEHLER in $yf:" >&2
+                            echo "$YAML_OUT" >&2
+                        else
+                            echo "$YAML_OUT" >&2
+                        fi
+                        FAILED_YAML_FILES+=("$yf")
                         YAML_ERRORS=$((YAML_ERRORS + 1))
                     fi
                 fi
-            done
+            done <<< "$YAML_FILES"
             if [ $YAML_ERRORS -ne 0 ]; then
-                echo "FEHLER: $YAML_ERRORS fehlerhafte YAML-Datei(en) gefunden. Push abgebrochen." >&2
+                echo "FEHLER: $YAML_ERRORS fehlerhafte YAML-Datei(en) gefunden:" >&2
+                for failed_file in "${FAILED_YAML_FILES[@]}"; do
+                    echo "  - $failed_file" >&2
+                done
+                echo "Push abgebrochen." >&2
                 exit 1
             fi
             echo "✔ YAML-Linting erfolgreich abgeschlossen (alle YAML-Dateien valide)."
+        else
+            echo "Hinweis: Kein YAML-Linter (yamllint oder Python) verfügbar – YAML-Linting wird übersprungen."
         fi
         echo "----------------------------------------------------------------"
     fi
