@@ -282,6 +282,14 @@ class MainWindow(QMainWindow):
         # Datei Menü
         file_menu = menubar.addMenu("Datei")
 
+        self.new_project_action = QAction("Neues Projekt", self)
+        self.new_project_action.setShortcut(QKeySequence("Ctrl+N"))
+        self.new_project_action.setStatusTip(
+            "Setzt alle projektspezifischen Eingabefelder für ein neues Projekt zurück"
+        )
+        self.new_project_action.triggered.connect(self.reset_for_new_project)
+        file_menu.addAction(self.new_project_action)
+
         open_target_action = QAction("Zielordner wählen...", self)
         open_target_action.setShortcut(QKeySequence("Ctrl+O"))
         open_target_action.triggered.connect(self._select_path)
@@ -1126,19 +1134,32 @@ class MainWindow(QMainWindow):
         self.run_btn.setObjectName("primaryButton")
         self.run_btn.clicked.connect(self._start_generation)
 
-        self.preview_btn = QPushButton("👁  Live-Vorschau")
-        self.preview_btn.setObjectName("toolButton")
-        self.preview_btn.clicked.connect(self._show_preview)
-
         self.cancel_btn = QPushButton("✖  Abbrechen")
         self.cancel_btn.setObjectName("cancelButton")
         self.cancel_btn.clicked.connect(self._cancel_generation)
         self.cancel_btn.setVisible(False)
 
         btn_row.addWidget(self.run_btn, 2)
-        btn_row.addWidget(self.preview_btn, 1)
         btn_row.addWidget(self.cancel_btn, 1)
         action_layout.addLayout(btn_row)
+
+        secondary_btn_row = QHBoxLayout()
+        secondary_btn_row.setSpacing(8)
+
+        self.preview_btn = QPushButton("👁  Live-Vorschau")
+        self.preview_btn.setObjectName("toolButton")
+        self.preview_btn.clicked.connect(self._show_preview)
+
+        self.new_project_btn = QPushButton("📄  Neues Projekt")
+        self.new_project_btn.setObjectName("toolButton")
+        self.new_project_btn.setToolTip(
+            "Alle projektspezifischen Eingabefelder zurücksetzen und ein neues Projekt beginnen (Strg+N)"
+        )
+        self.new_project_btn.clicked.connect(self.reset_for_new_project)
+
+        secondary_btn_row.addWidget(self.preview_btn, 1)
+        secondary_btn_row.addWidget(self.new_project_btn, 1)
+        action_layout.addLayout(secondary_btn_row)
 
         # Auto-Open / Post-Creation Transfer Selector
         auto_open_row = QHBoxLayout()
@@ -2395,6 +2416,8 @@ class MainWindow(QMainWindow):
         # Update UI states for running generation
         self.run_btn.setEnabled(False)
         self.preview_btn.setEnabled(False)
+        self.new_project_btn.setEnabled(False)
+        self.new_project_action.setEnabled(False)
         self.cancel_btn.setVisible(True)
         self.cancel_btn.setEnabled(True)
         self.cancel_btn.setText("✖  Abbrechen")
@@ -2428,6 +2451,8 @@ class MainWindow(QMainWindow):
         """Handles completion of generation worker."""
         self.run_btn.setEnabled(self.tool_statuses.get("git", False))
         self.preview_btn.setEnabled(True)
+        self.new_project_btn.setEnabled(True)
+        self.new_project_action.setEnabled(True)
         self.cancel_btn.setVisible(False)
 
         if was_cancelled:
@@ -2476,6 +2501,90 @@ class MainWindow(QMainWindow):
             self.log_view.append("\n✖ Initialisierung fehlgeschlagen. Siehe Log oben.")
             self.statusBar().showMessage("Fehler bei der Initialisierung.", 5000)
             self.launcher_widget.setVisible(False)
+
+    def reset_for_new_project(self) -> None:
+        """Resets all non-persisted project inputs to startup defaults and focuses project name."""
+        if self.worker is not None and self.worker.isRunning():
+            return
+
+        # Tab 1: Project metadata (keep persisted path_input untouched)
+        self.name_input.clear()
+        self.desc_input.clear()
+        self._clear_app_icon()
+
+        # Tab 1: Template & options (always rebuild even if already on empty-project)
+        default_idx = self.template_combo.findData("empty-project")
+        if default_idx < 0:
+            default_idx = 0
+        if self.template_combo.count() > 0:
+            self.template_combo.blockSignals(True)
+            self.template_combo.setCurrentIndex(default_idx)
+            self.template_combo.blockSignals(False)
+        self._on_template_changed()
+
+        # Tab 2: Git-hooks & push pipeline options (non-persisted; restore _init_ui defaults)
+        self.git_hooks_enable_cb.setChecked(True)
+        self._populate_git_hooks()
+        self.git_tags_enable_cb.setChecked(True)
+        self.git_smart_tests_cb.setChecked(True)
+        self.git_renew_tag_cb.setChecked(False)
+
+        self.git_custom_test_cb.setChecked(False)
+        self.git_test_cmd_input.clear()
+        self.git_test_cmd_input.setEnabled(False)
+
+        self.git_build_exe_cb.setChecked(False)
+        self.git_build_cmd_input.clear()
+        self.git_build_cmd_input.setEnabled(False)
+        self.git_artifact_pattern_input.clear()
+        self.git_artifact_pattern_input.setEnabled(False)
+
+        self.git_deploy_artifact_cb.setChecked(False)
+        self.git_external_repo_input.clear()
+        self.git_external_repo_input.setEnabled(False)
+        self.git_external_branch_input.clear()
+        self.git_external_branch_input.setEnabled(False)
+        self.git_external_dir_input.clear()
+        self.git_external_dir_input.setEnabled(False)
+
+        self.git_markdown_lint_cb.setChecked(True)
+        self.git_markdown_lint_cmd_input.clear()
+        self.git_markdown_lint_cmd_input.setEnabled(True)
+
+        self.git_json_lint_cb.setChecked(True)
+        self.git_json_lint_cmd_input.clear()
+        self.git_json_lint_cmd_input.setEnabled(True)
+
+        self.git_yaml_lint_cb.setChecked(False)
+        self.git_yaml_lint_cmd_input.clear()
+        self.git_yaml_lint_cmd_input.setEnabled(False)
+
+        self.git_lint_gate_cb.setChecked(False)
+        self.git_lint_cmd_input.clear()
+        self.git_lint_cmd_input.setEnabled(False)
+
+        # Tab 2: Agent configs (rules/skills were already reset by _on_template_changed)
+        self.agent_configs_enable_cb.setChecked(True)
+
+        # Tab 3: Draft script inputs (keep persisted author, email, and license untouched)
+        self.script_name_input.clear()
+        self.script_cmd_input.clear()
+
+        # Right panel & session state (keep persisted auto_open_combo untouched)
+        self._last_target_dir = ""
+        self._last_project_context = {}
+        self.launcher_widget.setVisible(False)
+        self.log_view.clear()
+        self._update_summary()
+
+        # Reset scroll positions, switch to first tab, and focus project name input
+        for tab_idx in range(self.tabs.count()):
+            tab_widget = self.tabs.widget(tab_idx)
+            if isinstance(tab_widget, QScrollArea):
+                tab_widget.verticalScrollBar().setValue(0)
+        self.tabs.setCurrentIndex(0)
+        self.name_input.setFocus(Qt.OtherFocusReason)
+        self.statusBar().showMessage("Bereit für ein neues Projekt.", 3000)
 
     # ── GitLab ──────────────────────────────────────────────────────────────
 
