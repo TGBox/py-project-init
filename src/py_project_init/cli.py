@@ -159,6 +159,11 @@ def run_cli(args: list[str] | None = None) -> int:
         help="Agenten-Konfiguration (.agents/) nicht generieren",
     )
     parser.add_argument(
+        "--no-release-script",
+        action="store_true",
+        help="Optionales Release-Skript (scripts/release.ps1) nicht generieren",
+    )
+    parser.add_argument(
         "--preview",
         action="store_true",
         help="Dateivorschau anzeigen, ohne Dateien auf die Festplatte zu schreiben",
@@ -421,6 +426,9 @@ def run_cli(args: list[str] | None = None) -> int:
         opt_id = opt.get("id")
         if opt_id and opt_id not in context:
             context[opt_id] = opt.get("default")
+
+    if parsed.no_release_script:
+        context["release_script"] = False
 
     if parsed.gitlab_url:
         token = load_gitlab_token(parsed.gitlab_url)

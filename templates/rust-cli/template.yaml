@@ -8,6 +8,11 @@ options:
   - id: "docker"
     label: "Multi-Stage Dockerfile"
     default: false
+  - id: "release_script"
+    type: "bool"
+    label: "Release-Skript hinzufügen (scripts/release.ps1)"
+    description: "Erstellt ein PowerShell-Skript zum Taggen, Pushen, lokalen EXE-Build und Erstellen eines GitHub-/GitLab-Releases mit herunterladbarer EXE-Datei."
+    default: true
 file_conditions:
   - pattern: ".github/"
     when: "github_actions"
