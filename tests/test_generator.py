@@ -1793,6 +1793,138 @@ class TestTemplateManager(unittest.TestCase):
                 "true",
             )
 
+    def test_app_icon_preview_and_generation_across_templates(self):
+        """Verifies optional app icon wiring, syntax validity, preview entries, and hooks.appicon."""
+        import json
+
+        icon_ico = self.base_dir / "assets" / "ProjectScaffolder.ico"
+        icon_svg = self.base_dir / "templates" / "godot-game" / "icon.svg"
+
+        # 1. python-gui: all 5 frameworks compile cleanly with and without icon
+        for fw in ("pyside6", "pyqt6", "tkinter", "wxpython", "kivy"):
+            for icon_val in ("", str(icon_ico)):
+                ctx = {
+                    "project_name": "IconGuiApp",
+                    "project_slug": "icon_gui_app",
+                    "description": "GUI icon test",
+                    "language": "Python",
+                    "framework": fw,
+                    "app_icon_path": icon_val,
+                    "enable_git_hooks": False,
+                    "enable_agent_configs": False,
+                }
+                preview = self.manager.preview("python-gui", ctx)
+                main_src = preview["src/main.py"]["content"]
+                build_src = preview["src/build.py"]["content"]
+                compile(main_src, f"src/main.py ({fw})", "exec")
+                compile(build_src, f"src/build.py ({fw})", "exec")
+                if icon_val:
+                    self.assertIn("--icon", build_src)
+                    self.assertIn("assets/IconGuiApp.ico", build_src)
+                    self.assertIn("assets/IconGuiApp.ico", preview)
+                    self.assertIn("assets/IconGuiApp.png", preview)
+                else:
+                    self.assertNotIn("--icon", build_src)
+                    self.assertNotIn("assets/IconGuiApp.ico", preview)
+
+        # 2. python-cli & python-game compile cleanly with icon
+        for tpl_id, extra in (("python-cli", {}), ("python-game", {"framework": "pygame-ce"}), ("python-game", {"framework": "arcade"})):
+            ctx = {
+                "project_name": "IconPyApp",
+                "project_slug": "icon_py_app",
+                "language": "Python",
+                "app_icon_path": str(icon_ico),
+                "enable_git_hooks": False,
+                "enable_agent_configs": False,
+                **extra,
+            }
+            preview = self.manager.preview(tpl_id, ctx)
+            compile(preview["src/main.py"]["content"], f"{tpl_id}/src/main.py", "exec")
+            compile(preview["src/build.py"]["content"], f"{tpl_id}/src/build.py", "exec")
+            self.assertIn("--icon", preview["src/build.py"]["content"])
+
+        # 3. dotnet-app .csproj ApplicationIcon
+        dotnet_preview = self.manager.preview(
+            "dotnet-app",
+            {
+                "project_name": "IconDotnet",
+                "project_slug": "icon_dotnet",
+                "app_type": "avalonia",
+                "dotnet_version": "net8.0",
+                "app_icon_path": str(icon_ico),
+            },
+        )
+        self.assertIn(
+            r"<ApplicationIcon>..\assets\IconDotnet.ico</ApplicationIcon>",
+            dotnet_preview["src/IconDotnet.csproj"]["content"],
+        )
+
+        # 4. rust-gui: build.rs included only when icon is set
+        rust_no_icon = self.manager.preview("rust-gui", {"project_name": "NoIconRust", "project_slug": "no_icon_rust", "framework": "egui"})
+        self.assertNotIn("build.rs", rust_no_icon)
+        self.assertNotIn("winresource", rust_no_icon["Cargo.toml"]["content"])
+
+        rust_with_icon = self.manager.preview(
+            "rust-gui",
+            {"project_name": "IconRust", "project_slug": "icon_rust", "framework": "egui", "app_icon_path": str(icon_ico)},
+        )
+        self.assertIn("build.rs", rust_with_icon)
+        self.assertIn("winresource", rust_with_icon["Cargo.toml"]["content"])
+        self.assertIn("assets/IconRust.ico", rust_with_icon["build.rs"]["content"])
+
+        # 5. godot-game: SVG keeps icon.svg, ICO switches to PNG path
+        godot_svg = self.manager.preview("godot-game", {"project_name": "GodotSvg", "project_slug": "godot_svg", "app_icon_path": str(icon_svg)})
+        self.assertIn('config/icon="res://icon.svg"', godot_svg["project.godot"]["content"])
+        godot_ico = self.manager.preview("godot-game", {"project_name": "GodotIco", "project_slug": "godot_ico", "app_icon_path": str(icon_ico)})
+        self.assertIn('config/icon="res://assets/GodotIco.png"', godot_ico["project.godot"]["content"])
+
+        # 6. android-app manifest
+        android_preview = self.manager.preview("android-app", {"project_name": "IconDroid", "project_slug": "icon_droid", "app_icon_path": str(icon_ico)})
+        self.assertIn('android:icon="@mipmap/ic_launcher"', android_preview["app/src/main/AndroidManifest.xml"]["content"])
+        self.assertIn("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", android_preview)
+
+        # 7. web-frontend & web-fullstack favicon links
+        web_preview = self.manager.preview("web-frontend", {"project_name": "IconWeb", "project_slug": "icon_web", "framework": "react", "app_icon_path": str(icon_svg)})
+        self.assertIn('href="/favicon.svg"', web_preview["index.html"]["content"])
+        full_preview = self.manager.preview("web-fullstack", {"project_name": "IconFull", "project_slug": "icon_full", "app_icon_path": str(icon_ico)})
+        self.assertIn('href="/favicon.ico"', full_preview["frontend/index.html"]["content"])
+
+        # 8. vscode-extension produces valid JSON with icon field
+        vscode_preview = self.manager.preview("vscode-extension", {"project_name": "IconExt", "project_slug": "icon_ext", "app_icon_path": str(icon_ico)})
+        pkg_data = json.loads(vscode_preview["package.json"]["content"])
+        self.assertEqual(pkg_data.get("icon"), "assets/IconExt.png")
+
+        # 9. cpp-juce-vst ICON_BIG
+        juce_preview = self.manager.preview("cpp-juce-vst", {"project_name": "IconVst", "project_slug": "icon_vst", "app_icon_path": str(icon_ico)})
+        self.assertIn('ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/IconVst.png"', juce_preview["CMakeLists.txt"]["content"])
+
+        # 10. unity-game includes .meta
+        unity_preview = self.manager.preview("unity-game", {"project_name": "IconUnity", "project_slug": "icon_unity", "app_icon_path": str(icon_ico)})
+        self.assertIn("Assets/Sprites/IconUnity_icon.png", unity_preview)
+        self.assertIn("Assets/Sprites/IconUnity_icon.png.meta", unity_preview)
+
+        # 11. Full generation sets git config hooks.appicon and writes icon files
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target = Path(temp_dir) / "gen_icon_app"
+            context = {
+                "project_name": "GenIconApp",
+                "project_slug": "gen_icon_app",
+                "description": "Icon generation test",
+                "language": "Keine",
+                "app_icon_path": str(icon_ico),
+                "enable_git_hooks": True,
+                "selected_git_hooks": ["pre-push"],
+                "enable_agent_configs": False,
+                "default_branch": "main",
+            }
+            problems = self.manager.generate(target, "empty-project", context, log_callback=lambda _m: None)
+            self.assertEqual(problems, [])
+            self.assertTrue((target / "assets" / "GenIconApp.ico").is_file())
+            self.assertEqual(
+                subprocess.check_output(["git", "config", "--get", "hooks.appicon"], cwd=target, text=True).strip(),
+                "assets/GenIconApp.ico",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

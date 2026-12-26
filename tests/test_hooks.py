@@ -1785,6 +1785,83 @@ class TestGitHooks(unittest.TestCase):
             self.assertIn('config/version="0.2.0"', (proj / "project.godot").read_text(encoding="utf-8"))
             self.assertIn("## SemVer v0.2.0", (proj / "CHANGELOG.md").read_text(encoding="utf-8"))
 
+    def test_pre_push_build_exe_detects_build_py_and_app_icon(self):
+        """Verifies hooks.buildexe auto-detects src/build.py and falls back to pyinstaller with --icon."""
+        hook_path = self.hooks_dir / "pre-push"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            fake_bin = base / "bin"
+            fake_bin.mkdir()
+            log_file = base / "invoked.log"
+
+            # Fake uv wrapper records exact invoked arguments
+            uv_script = fake_bin / "uv"
+            uv_script.write_text(
+                f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "{log_file.as_posix()}"\nexit 0\n',
+                encoding="utf-8",
+            )
+            uv_script.chmod(0o755)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+            env["GIT_PRE_PUSH_SKIP_TESTS"] = "1"
+            env["GIT_PRE_PUSH_SKIP_LINTERS"] = "1"
+
+            # Case 1: pyproject.toml + src/build.py -> runs uv run python src/build.py
+            proj1 = base / "proj_build_py"
+            proj1.mkdir()
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj1, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj1, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj1, check=True)
+            subprocess.run(["git", "config", "hooks.buildexe", "true"], cwd=proj1, check=True)
+            (proj1 / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
+            (proj1 / "src").mkdir()
+            (proj1 / "src" / "build.py").write_text("def main(): pass\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=proj1, check=True)
+            subprocess.run(["git", "commit", "-m", "chore: init"], cwd=proj1, check=True)
+            sha1 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj1, text=True).strip()
+            res1 = subprocess.run(
+                [self.bash, str(hook_path), "origin", "https://example.com/repo.git"],
+                input=f"refs/heads/feature/build {sha1} refs/heads/feature/build 0000000000000000000000000000000000000000\n",
+                cwd=proj1,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res1.returncode, 0, res1.stderr)
+            self.assertIn("run python src/build.py", log_file.read_text(encoding="utf-8"))
+
+            # Case 2: fallback pyproject.toml + src/main.py + assets/app.ico -> passes --icon
+            log_file.unlink()
+            proj2 = base / "proj_fallback_ico"
+            proj2.mkdir()
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj2, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj2, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj2, check=True)
+            subprocess.run(["git", "config", "hooks.buildexe", "true"], cwd=proj2, check=True)
+            subprocess.run(["git", "config", "hooks.appicon", "assets/custom.ico"], cwd=proj2, check=True)
+            (proj2 / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
+            (proj2 / "src").mkdir()
+            (proj2 / "src" / "main.py").write_text("print('hi')\n", encoding="utf-8")
+            (proj2 / "assets").mkdir()
+            (proj2 / "assets" / "custom.ico").write_bytes(b"ico")
+            subprocess.run(["git", "add", "."], cwd=proj2, check=True)
+            subprocess.run(["git", "commit", "-m", "chore: init"], cwd=proj2, check=True)
+            sha2 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=proj2, text=True).strip()
+            res2 = subprocess.run(
+                [self.bash, str(hook_path), "origin", "https://example.com/repo.git"],
+                input=f"refs/heads/feature/build {sha2} refs/heads/feature/build 0000000000000000000000000000000000000000\n",
+                cwd=proj2,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            invoked = log_file.read_text(encoding="utf-8")
+            self.assertIn("pyinstaller src/main.py --onefile --icon assets/custom.ico", invoked)
+
 
 if __name__ == "__main__":
     unittest.main()

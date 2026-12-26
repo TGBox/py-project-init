@@ -9,6 +9,9 @@
 {% elif app_type == 'avalonia' %}
     <OutputType>WinExe</OutputType>
 {% endif %}
+{% if has_app_icon %}
+    <ApplicationIcon>..\{{ app_icon_ico | replace('/', '\\') }}</ApplicationIcon>
+{% endif %}
   </PropertyGroup>
 
   <ItemGroup>

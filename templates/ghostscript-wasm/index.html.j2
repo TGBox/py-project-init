@@ -4,6 +4,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+{% if has_app_icon %}
+    <link rel="icon" type="{{ app_icon_favicon_type }}" href="{{ app_icon_favicon }}" />
+{% endif %}
     <title>{{ project_name }} – Ghostscript WebAssembly</title>
   </head>
   <body>

@@ -760,6 +760,48 @@ class TestMainWindow(unittest.TestCase):
             "ghp_isolated_dummy",
         )
 
+    def test_optional_app_icon_picker_and_validation(self):
+        """Verifies optional app icon picker controls, preview, context, summary, and validation."""
+        icon_path = Path(__file__).resolve().parent.parent / "assets" / "ProjectScaffolder.ico"
+        self.assertTrue(icon_path.is_file())
+
+        # Initially empty
+        self.assertEqual(self.window.icon_path_input.text(), "")
+        self.assertFalse(self.window.icon_clear_btn.isEnabled())
+        self.assertTrue(self.window.icon_error_label.isHidden())
+        self.assertEqual(self.window._collect_context()["app_icon_path"], "")
+
+        # Valid icon updates preview, context, clear button, and live summary
+        self.window.icon_path_input.setText(str(icon_path))
+        self.app.processEvents()
+        self.assertTrue(self.window.icon_clear_btn.isEnabled())
+        self.assertTrue(self.window.icon_error_label.isHidden())
+        self.assertFalse(self.window.icon_preview_label.pixmap().isNull())
+        self.assertEqual(self.window._collect_context()["app_icon_path"], str(icon_path))
+        self.assertIn(icon_path.name, self.window.summary_features_label.text())
+
+        # Invalid icon shows error message and blocks preview
+        self.window.icon_path_input.setText(str(icon_path.parent / "does_not_exist.ico"))
+        self.app.processEvents()
+        self.assertFalse(self.window.icon_error_label.isHidden())
+        self.assertIn("existiert nicht", self.window.icon_error_label.text())
+        self.assertNotIn("does_not_exist.ico", self.window.summary_features_label.text())
+
+        idx_gui = self.window.template_combo.findData("python-gui")
+        self.window.template_combo.setCurrentIndex(idx_gui)
+        with patch("py_project_init.ui.main_window.QMessageBox.warning") as mock_warn:
+            self.window._show_preview()
+            mock_warn.assert_called_once()
+            self.assertEqual(mock_warn.call_args[0][1], "Ungültiges App-Icon")
+
+        # Clearing resets state
+        self.window._clear_app_icon()
+        self.app.processEvents()
+        self.assertEqual(self.window.icon_path_input.text(), "")
+        self.assertFalse(self.window.icon_clear_btn.isEnabled())
+        self.assertTrue(self.window.icon_error_label.isHidden())
+        self.assertEqual(self.window.icon_preview_label.text(), "🖼️")
+
 
 if __name__ == "__main__":
     unittest.main()

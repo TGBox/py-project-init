@@ -1,7 +1,13 @@
 import sys
+{% if has_app_icon %}
+from pathlib import Path
+{% endif %}
 {% if framework == "arcade" %}
 
 import arcade
+{% if has_app_icon %}
+import pyglet
+{% endif %}
 
 from src.settings import (
     COLOR_BACKGROUND,
@@ -11,6 +17,17 @@ from src.settings import (
     SCREEN_WIDTH,
     TITLE,
 )
+{% if has_app_icon %}
+
+
+def _get_app_icon_path() -> Path | None:
+    if getattr(sys, "frozen", False):
+        base_dir = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    else:
+        base_dir = Path(__file__).resolve().parent.parent
+    candidate = base_dir / "{{ app_icon_png }}"
+    return candidate if candidate.is_file() else None
+{% endif %}
 
 
 class GameWindow(arcade.Window):
@@ -23,6 +40,11 @@ class GameWindow(arcade.Window):
             fullscreen=False,
         )
         self.background_color = COLOR_BACKGROUND
+{% if has_app_icon %}
+        icon_path = _get_app_icon_path()
+        if icon_path is not None:
+            self.set_icon(pyglet.image.load(str(icon_path)))
+{% endif %}
 
     def on_key_press(self, symbol: int, modifiers: int) -> None:
         if symbol == arcade.key.ESCAPE:
@@ -72,12 +94,28 @@ from src.settings import (
     SCREEN_WIDTH,
     TITLE,
 )
+{% if has_app_icon %}
+
+
+def _get_app_icon_path() -> Path | None:
+    if getattr(sys, "frozen", False):
+        base_dir = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    else:
+        base_dir = Path(__file__).resolve().parent.parent
+    candidate = base_dir / "{{ app_icon_png }}"
+    return candidate if candidate.is_file() else None
+{% endif %}
 
 
 class Game:
     def __init__(self) -> None:
         pygame.init()
         pygame.display.set_caption(TITLE)
+{% if has_app_icon %}
+        icon_path = _get_app_icon_path()
+        if icon_path is not None:
+            pygame.display.set_icon(pygame.image.load(str(icon_path)))
+{% endif %}
         self.screen_width = SCREEN_WIDTH
         self.screen_height = SCREEN_HEIGHT
         self.is_fullscreen = False

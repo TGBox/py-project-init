@@ -7,6 +7,9 @@
   "description": "{{ description or 'VS Code Extension' }}",
   "version": "0.1.0",
   "publisher": "{{ pub_id }}",
+{% if has_app_icon %}
+  "icon": "{{ app_icon_png }}",
+{% endif %}
 {% if author %}
   "author": "{{ author }}{% if author_email %} <{{ author_email }}>{% endif %}",
 {% endif %}

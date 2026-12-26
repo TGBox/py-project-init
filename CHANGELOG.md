@@ -1,8 +1,15 @@
 # Changelog
 
+## SemVer v3.7.0
+
+- 2026-12-26 (44407a9): feat: add new option to add an icon file for the created app in the project scaffolder ui
+
 ## SemVer v3.6.1
 
-- 2026-12-24 (9c4fa63): chore: update pyproject.toml and uv.lock file
+- 2026-12-26 (ee42f00): Merge pull request #24 from TGBox/fix-pre-push-indicate
+- 2026-12-26 (cceda33): fix: fix pre-push hook only indicating how many files contain errors, but not, which files contain errors
+- 2026-12-24 (0e71660): Merge pull request #23 from TGBox/value-reset-fix
+- 2026-12-24 (fafead4): chore: update pyproject.toml and uv.lock file
 - 2026-12-24 (47bdc2e): fix: fix gui resetting itself when test suite gets executed
 
 ## SemVer v3.6.0

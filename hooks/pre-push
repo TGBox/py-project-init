@@ -818,13 +818,34 @@ if [ "$BUILD_EXE" = "true" ]; then
             elif command -v pyinstaller >/dev/null 2>&1; then
                 BUILD_CMD="pyinstaller \"$SPEC_FILE\""
             fi
+        elif [ -f "pyproject.toml" ] && [ -f "src/build.py" ]; then
+            if command -v uv >/dev/null 2>&1; then
+                BUILD_CMD="uv run python src/build.py"
+            elif [ -n "$PYTHON_BIN" ]; then
+                BUILD_CMD="\"$PYTHON_BIN\" src/build.py"
+            fi
         elif [ -f "pyproject.toml" ] && ( [ -f "src/main.py" ] || [ -f "main.py" ] ); then
             ENTRY="main.py"
             [ -f "src/main.py" ] && ENTRY="src/main.py"
+            ICON_ARG=""
+            APP_ICON=$(git config hooks.appicon 2>/dev/null || echo "")
+            APP_ICON="${APP_ICON%$'\r'}"
+            if [ -z "$APP_ICON" ] || [ ! -f "$APP_ICON" ]; then
+                if compgen -G "assets/*.ico" >/dev/null 2>&1; then
+                    APP_ICON=$(compgen -G "assets/*.ico" | head -n 1)
+                elif compgen -G "*.ico" >/dev/null 2>&1; then
+                    APP_ICON=$(compgen -G "*.ico" | head -n 1)
+                else
+                    APP_ICON=""
+                fi
+            fi
+            if [ -n "$APP_ICON" ] && [ -f "$APP_ICON" ]; then
+                ICON_ARG=" --icon \"$APP_ICON\""
+            fi
             if command -v uv >/dev/null 2>&1; then
-                BUILD_CMD="uv run pyinstaller \"$ENTRY\" --onefile"
+                BUILD_CMD="uv run pyinstaller \"$ENTRY\" --onefile${ICON_ARG}"
             elif command -v pyinstaller >/dev/null 2>&1; then
-                BUILD_CMD="pyinstaller \"$ENTRY\" --onefile"
+                BUILD_CMD="pyinstaller \"$ENTRY\" --onefile${ICON_ARG}"
             fi
         elif [ -f "Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
             BUILD_CMD="cargo build --release"

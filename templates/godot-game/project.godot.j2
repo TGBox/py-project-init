@@ -15,7 +15,7 @@ config/description="{{ description if description else 'Ein Godot-4-Spieleprojek
 config/version="0.1.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("{{ godot_version }}", {% if scripting_language == 'csharp' %}"C#", {% endif %}"{{ 'Forward Plus' if renderer == 'forward_plus' else ('Mobile' if renderer == 'mobile' else 'GL Compatibility') }}")
-config/icon="res://icon.svg"
+config/icon="res://{{ app_icon_godot_path | default('icon.svg') }}"
 
 [autoload]
 

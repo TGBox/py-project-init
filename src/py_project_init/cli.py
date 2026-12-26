@@ -5,6 +5,7 @@ from pathlib import Path
 from py_project_init.core.generator import TemplateManager
 from py_project_init.core.github import load_token as load_github_token
 from py_project_init.core.gitlab import load_token as load_gitlab_token
+from py_project_init.core.icon_utils import validate_icon_path
 from py_project_init.core.launcher import CLI_OPEN_CHOICES, launch_project
 
 
@@ -55,6 +56,11 @@ def run_cli(args: list[str] | None = None) -> int:
     parser.add_argument("-e", "--email", default="", help="E-Mail-Adresse des Autors")
     parser.add_argument(
         "-l", "--license", default="MIT", help="Lizenz (z. B. MIT, Apache-2.0)"
+    )
+    parser.add_argument(
+        "--icon",
+        default="",
+        help="Optionaler Pfad zu einer App-Icon-Datei (.ico, .png, .svg, .icns, .jpg, .bmp, .webp) für den Build-Schritt",
     )
     parser.add_argument(
         "--no-hooks", action="store_true", help="Git-Hooks nicht einbinden"
@@ -360,6 +366,15 @@ def run_cli(args: list[str] | None = None) -> int:
     )
     recommended = manager.get_recommended_agent_configs(template_id, lang)
 
+    app_icon_path = ""
+    if parsed.icon:
+        resolved_icon = Path(parsed.icon).expanduser().resolve()
+        icon_valid, icon_err = validate_icon_path(resolved_icon)
+        if not icon_valid:
+            print(f"Fehler: Ungültiges App-Icon – {icon_err}", file=sys.stderr)
+            return 1
+        app_icon_path = str(resolved_icon)
+
     context = {
         "project_name": parsed.name,
         "project_slug": parsed.name.lower().replace("-", "_").replace(" ", "_"),
@@ -368,6 +383,7 @@ def run_cli(args: list[str] | None = None) -> int:
         "author": parsed.author,
         "author_email": parsed.email,
         "license": parsed.license,
+        "app_icon_path": app_icon_path,
         "custom_scripts": {},
         "docker": False,
         "github_actions": True,
