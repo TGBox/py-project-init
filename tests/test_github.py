@@ -12,9 +12,11 @@ def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def _make_fake_client(server_root: Path, existing: dict | None = None):
+def _make_fake_client(
+    server_root: Path, existing: dict | None = None, server_default: str = "main", rename_errors: list | None = None
+):
     """Builds a fake GitHub client whose 'repositories' are local bare repos."""
-    calls: dict[str, list] = {"create_repo": [], "pull_requests": []}
+    calls: dict[str, list] = {"create_repo": [], "pull_requests": [], "renames": []}
 
     class FakeClient:
         def __init__(self, base_url="", token=""):
@@ -28,24 +30,33 @@ def _make_fake_client(server_root: Path, existing: dict | None = None):
 
         def create_repo(self, name, owner=None, default_branch="main", visibility="private", description=""):
             calls["create_repo"].append((name, owner, default_branch, visibility))
+            # Like the real API: the name comes from the account settings, the wish is not transmitted
             bare = server_root / f"{name}.git"
-            subprocess.run(["git", "init", "--bare", "-b", default_branch, str(bare)], check=True, capture_output=True)
+            subprocess.run(["git", "init", "--bare", "-b", server_default, str(bare)], check=True, capture_output=True)
             # Simulate GitHub's auto_init commit with initial README
             seed = server_root / "seed"
             subprocess.run(["git", "clone", str(bare), str(seed)], check=True, capture_output=True)
             (seed / "README.md").write_text("# placeholder\n", encoding="utf-8")
             _git(seed, "add", ".")
             _git(seed, "-c", "user.name=GitHub", "-c", "user.email=gh@example.com", "commit", "-m", "Initial commit")
-            _git(seed, "push", "origin", f"HEAD:{default_branch}")
+            _git(seed, "push", "origin", f"HEAD:{server_default}")
             return {
                 "id": 101,
                 "clone_url": str(bare),
                 "ssh_url": str(bare),
                 "html_url": f"https://github.com/{owner or 'octocat'}/{name}",
-                "default_branch": default_branch,
+                "default_branch": server_default,
                 "empty_repo": False,
                 "size": 42,
             }
+
+        def rename_branch(self, owner, repo, old_name, new_name):
+            if rename_errors:
+                raise rename_errors.pop(0)
+            calls["renames"].append((owner, repo, old_name, new_name))
+            bare = server_root / f"{repo}.git"
+            _git(bare, "branch", "-m", old_name, new_name)
+            return {"name": new_name}
 
         def create_pull_request(self, owner, repo, source, target, title, body=""):
             calls["pull_requests"].append((owner, repo, source, target))
@@ -122,6 +133,42 @@ class TestGitHubIntegration(unittest.TestCase):
         self.assertTrue(readme_txt.startswith("# hub-net\n"))
         self.assertIn("https://img.shields.io/badge/version-0.1.0-blue?style=flat", readme_txt)
         self.assertEqual(calls["pull_requests"], [("my-org", "hub-net", "develop", "main")])
+
+    def test_configured_default_branch_is_applied_on_github(self):
+        fake, calls = _make_fake_client(self.server)
+        context = self._context()
+        context["default_branch"] = "master"
+        target, problems = self._generate(fake, context)
+
+        self.assertEqual(problems, [])
+        self.assertEqual(calls["renames"], [("my-org", "hub-net", "main", "master")])
+        bare = self.server / "hub-net.git"
+        self.assertEqual(_git(bare, "symbolic-ref", "--short", "HEAD"), "master")
+        heads = _git(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+        self.assertEqual(sorted(heads), ["develop", "master"])
+        local = _git(target, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+        self.assertEqual(sorted(local), ["develop", "master"])
+        self.assertEqual(_git(target, "rev-parse", "--abbrev-ref", "master@{upstream}"), "origin/master")
+        self.assertEqual(calls["pull_requests"], [("my-org", "hub-net", "develop", "master")])
+
+    def test_rename_is_retried_while_github_still_creates_the_branch(self):
+        self.manager._sleep = lambda _s: None
+        fake, calls = _make_fake_client(self.server, rename_errors=[GitHubError("Branch not found", 404)])
+        context = self._context()
+        context["default_branch"] = "master"
+        _target, problems = self._generate(fake, context)
+        self.assertEqual(problems, [])
+        self.assertEqual(len(calls["renames"]), 1)
+
+    def test_failed_rename_is_reported_and_keeps_the_server_branch(self):
+        fake, calls = _make_fake_client(self.server, rename_errors=[GitHubError("Forbidden", 403)])
+        context = self._context()
+        context["default_branch"] = "master"
+        target, problems = self._generate(fake, context)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("'master'", problems[0])
+        self.assertEqual(calls["pull_requests"], [("my-org", "hub-net", "develop", "main")])
+        self.assertEqual(_git(target, "branch", "--show-current"), "develop")
 
     def test_existing_repo_with_commits_is_left_untouched(self):
         existing = {"id": 1, "empty_repo": False, "size": 150, "default_branch": "main", "clone_url": "x"}
@@ -349,6 +396,11 @@ class TestGitHubClient(unittest.TestCase):
 
             repo = client.create_repo("new-app", owner=None, visibility="private")
             self.assertEqual(repo["id"], 10)
+
+            client.rename_branch("octocat", "new-app", "main", "release/1")
+            method, path, _headers, body = requests_received[-1]
+            self.assertEqual((method, path), ("POST", "/repos/octocat/new-app/branches/main/rename"))
+            self.assertEqual(body, {"new_name": "release/1"})
 
             not_found = client.get_repo("octocat", "notfound")
             self.assertIsNone(not_found)

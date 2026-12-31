@@ -343,3 +343,14 @@ def test_script_table_is_only_offered_where_it_has_an_effect(window: MainWindow,
     assert window.scripts_btn.isHidden() is not has_effect
     assert window.details_tabs.isTabVisible(window.scripts_tab_index) is has_effect
     assert ("Skripte" in window.summary_features_label.text()) is has_effect
+
+
+@pytest.mark.parametrize("template_id", sorted(MANAGER.templates))
+def test_ci_runs_on_main_and_master(template_id: str) -> None:
+    for path, entry in MANAGER.preview(template_id, _context(github_actions=True)).items():
+        if not path.startswith(".github/workflows/") or not entry["content"]:
+            continue
+        # YAML 1.1 reads the key "on" as True
+        triggers = yaml.safe_load(entry["content"])[True]
+        for event in ("push", "pull_request"):
+            assert {"main", "master"} <= set(triggers[event]["branches"]), (path, event)

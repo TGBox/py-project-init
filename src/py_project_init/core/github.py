@@ -116,7 +116,11 @@ class GitHubClient:
         visibility: str = "private",
         description: str = "",
     ) -> dict:
-        """Creates the repository with an initial README so default branch exists server-side."""
+        """Creates the repository with an initial README so default branch exists server-side.
+
+        The GitHub API has no parameter for the branch name: GitHub always uses the default of the
+        account or organization. The caller compares the answer and calls rename_branch if needed.
+        """
         is_private = visibility in ("private", "internal")
         data = {
             "name": name,
@@ -148,6 +152,11 @@ class GitHubClient:
                 return self._request("POST", path, data)
 
         return self._request("POST", "/user/repos", data)
+
+    def rename_branch(self, owner: str, repo: str, old_name: str, new_name: str) -> dict:
+        """Renames a branch; for the default branch GitHub also moves the default to the new name."""
+        path = f"/repos/{self._enc(owner)}/{self._enc(repo)}/branches/{self._enc(old_name)}/rename"
+        return self._request("POST", path, {"new_name": new_name})
 
     def create_pull_request(
         self, owner: str, repo: str, source: str, target: str, title: str, body: str = ""

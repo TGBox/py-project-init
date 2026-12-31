@@ -704,6 +704,10 @@ class TemplateManager:
         remote_default = project.get("default_branch")
         based_on_remote = False
         if remote_default and not project.get("empty_repo"):
+            if remote_default != default_branch:
+                log_callback(
+                    f"Hinweis: Der Server verwendet '{remote_default}' als Default-Branch statt '{default_branch}'."
+                )
             default_branch = remote_default
             res = self._git(target_dir, "fetch", "origin", default_branch)
             if res.returncode != 0:
@@ -843,6 +847,9 @@ class TemplateManager:
                     description=context.get("description", ""),
                 )
                 log_callback(f"Erfolg: GitHub-Repository angelegt: {repo.get('html_url', full_path)}")
+                self._apply_github_default_branch(
+                    client, owner, name, repo, default_branch, log_callback, problems
+                )
         except GitHubError as e:
             log_callback(f"✖ GitHub-Fehler: {e}")
             problems.append(f"GitHub: {e}")
@@ -857,9 +864,14 @@ class TemplateManager:
         remote_default = repo.get("default_branch")
         based_on_remote = False
         if remote_default and not repo.get("empty_repo"):
+            if remote_default != default_branch:
+                log_callback(
+                    f"Hinweis: Der Server verwendet '{remote_default}' als Default-Branch statt '{default_branch}'."
+                )
             default_branch = remote_default
             res = self._git(target_dir, "fetch", "origin", default_branch)
-            for delay in (1.0, 2.0):
+            # A renamed branch can take a moment longer until it is readable
+            for delay in (1.0, 2.0, 4.0):
                 if res.returncode == 0:
                     break
                 log_callback(f"GitHub synchronisiert Default-Branch '{default_branch}' noch – erneuter Fetch in {int(delay)}s...")
@@ -890,6 +902,32 @@ class TemplateManager:
             "create_pr": bool(cfg.get("create_pr", True)),
             "project_name": name,
         }
+
+    def _apply_github_default_branch(
+        self, client: GitHubClient, owner: str, name: str, repo: dict, wanted: str, log_callback, problems: list[str]
+    ) -> None:
+        """Renames the initial branch of a repository created just now to the configured default branch."""
+        current = repo.get("default_branch")
+        if not current or current == wanted:
+            return
+        retry_delays = (1.0, 2.0)
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                client.rename_branch(owner, name, current, wanted)
+                repo["default_branch"] = wanted
+                log_callback(f"GitHub: Default-Branch von '{current}' in '{wanted}' umbenannt.")
+                return
+            except GitHubError as e:
+                # Right after creation the initial commit may not be visible yet
+                if attempt < len(retry_delays) and e.status in (404, 409, 422, 500, 502, 503):
+                    self._sleep(retry_delays[attempt])
+                    continue
+                msg = (
+                    f"Default-Branch konnte nicht in '{wanted}' umbenannt werden, er heißt weiter '{current}': {e}"
+                )
+                log_callback(f"✖ {msg}")
+                problems.append(f"GitHub: {msg}")
+                return
 
     @staticmethod
     def _is_transient_github_pr_error(exc: GitHubError) -> bool:
