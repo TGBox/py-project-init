@@ -51,6 +51,8 @@ EXPECTED_UNSUPPORTED = {
     "ghostscript-wasm",
     "node-ts",
     "vscode-extension",
+    "firefox-extension",
+    "chrome-extension",
 }
 
 

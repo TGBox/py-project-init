@@ -1,0 +1,50 @@
+# {{ project_name }}
+
+{{ description or 'Eine Chrome-Erweiterung in TypeScript.' }}
+
+## Aufbau
+
+| Datei | Aufgabe |
+| :--- | :--- |
+| `static/manifest.json` | Name, Berechtigungen und Bestandteile der Erweiterung |
+| `src/background.ts` | Service Worker, beantwortet Nachrichten der anderen Teile |
+| `static/panel.html`, `src/panel.ts` | {{ 'Side Panel' if ui_type == 'sidebar' else 'Popup' }}, öffnet sich beim Klick auf das Symbol |
+{% if options_page %}
+| `static/options.html`, `src/options.ts` | Einstellungsseite |
+{% endif %}
+{% if content_script %}
+| `src/content.ts` | Läuft auf den Seiten unter `content_scripts.matches` im Manifest, im Beispiel <https://example.com> |
+{% endif %}
+
+Die Versionsnummer steht nur in `package.json`. Der Build trägt sie ins Manifest ein.
+{% if not has_app_icon %}
+
+Ein Symbol fehlt noch. Lege PNG-Dateien (16, 32, 48 und 128 Pixel) unter `static/icons/` ab und trage sie im Manifest unter `icons` ein. Der Chrome Web Store verlangt das Symbol mit 128 Pixeln.
+{% endif %}
+
+## Entwicklung starten
+
+1. `npm install` ausführen.
+2. `npm run dev` starten und laufen lassen.
+3. In Chrome `chrome://extensions` öffnen und den **Entwicklermodus** einschalten.
+4. **Entpackte Erweiterung laden** wählen und den Ordner `dist` angeben.
+
+Nach Änderungen die Erweiterung auf `chrome://extensions` neu laden. In Edge geht es genauso über `edge://extensions`.
+
+## Befehle
+
+```bash
+npm run build          # Einmalig nach dist/ bauen
+npm run dev            # Bei jeder Änderung neu bauen
+npm test               # Unit-Tests mit Vitest
+npm run typecheck      # TypeScript-Typprüfung
+npm run lint           # ESLint
+npm run package        # ZIP-Paket für den Chrome Web Store unter packages/ erstellen
+```
+
+## Veröffentlichen
+
+1. `npm run package` ausführen.
+2. Das Paket aus `packages/` im [Entwickler-Dashboard](https://chrome.google.com/webstore/devconsole) hochladen. Jeder Upload braucht eine höhere Versionsnummer als der vorherige.
+
+Der Chrome Web Store erlaubt höchstens 132 Zeichen für `description` im Manifest.

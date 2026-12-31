@@ -1,0 +1,42 @@
+import { cp, readFile, rm, writeFile } from 'node:fs/promises';
+import * as esbuild from 'esbuild';
+
+const watch = process.argv.includes('--watch');
+
+/** Copies the static files and takes the version from package.json, so it is maintained in one place only. */
+async function copyStaticFiles() {
+  await cp('static', 'dist', { recursive: true });
+  const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+  const manifest = JSON.parse(await readFile('static/manifest.json', 'utf8'));
+  // Browsers only accept numbers separated by dots, so "1.2.0-beta.1" becomes "1.2.0"
+  manifest.version = version.split(/[-+]/)[0];
+  await writeFile('dist/manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+const context = await esbuild.context({
+  entryPoints: [
+    'src/background.ts',
+    'src/panel.ts',
+{% if options_page %}
+    'src/options.ts',
+{% endif %}
+{% if content_script %}
+    'src/content.ts',
+{% endif %}
+  ],
+  bundle: true,
+  format: 'iife',
+  target: 'firefox142',
+  outdir: 'dist',
+  sourcemap: watch ? 'inline' : false,
+  logLevel: 'info',
+  plugins: [{ name: 'static-files', setup: (build) => build.onEnd(copyStaticFiles) }],
+});
+
+await rm('dist', { recursive: true, force: true });
+if (watch) {
+  await context.watch();
+} else {
+  await context.rebuild();
+  await context.dispose();
+}

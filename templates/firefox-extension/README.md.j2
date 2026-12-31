@@ -1,0 +1,56 @@
+# {{ project_name }}
+
+{{ description or 'Eine Firefox-Erweiterung in TypeScript.' }}
+
+## Aufbau
+
+| Datei | Aufgabe |
+| :--- | :--- |
+| `static/manifest.json` | Name, Berechtigungen und Bestandteile der Erweiterung |
+| `src/background.ts` | Hintergrundskript, beantwortet Nachrichten der anderen Teile |
+| `static/panel.html`, `src/panel.ts` | {{ 'Sidebar' if ui_type == 'sidebar' else 'Popup' }}, öffnet sich beim Klick auf das Symbol |
+{% if options_page %}
+| `static/options.html`, `src/options.ts` | Einstellungsseite |
+{% endif %}
+{% if content_script %}
+| `src/content.ts` | Läuft auf den Seiten unter `content_scripts.matches` im Manifest, im Beispiel <https://example.com> |
+{% endif %}
+
+Die Versionsnummer steht nur in `package.json`. Der Build trägt sie ins Manifest ein.
+{% if not has_app_icon %}
+
+Ein Symbol fehlt noch. Lege PNG-Dateien (16, 32, 48 und 128 Pixel) unter `static/icons/` ab und trage sie im Manifest unter `icons` ein.
+{% endif %}
+
+## Entwicklung starten
+
+1. `npm install` ausführen.
+2. `npm run dev` starten und laufen lassen.
+3. In einem zweiten Terminal `npm start` ausführen. Firefox öffnet sich mit einem eigenen Testprofil und lädt die Erweiterung nach jeder Änderung neu.
+
+Alternativ in Firefox `about:debugging#/runtime/this-firefox` öffnen und über **Temporäres Add-on laden** die Datei `dist/manifest.json` wählen.
+
+## Befehle
+
+```bash
+npm run build          # Einmalig nach dist/ bauen
+npm run dev            # Bei jeder Änderung neu bauen
+npm test               # Unit-Tests mit Vitest
+npm run typecheck      # TypeScript-Typprüfung
+npm run lint           # ESLint
+npm run lint:manifest  # Fertige Erweiterung mit web-ext prüfen (vorher bauen)
+npm run package        # ZIP-Paket unter packages/ erstellen
+npm run sign           # Signierte XPI-Datei zum Selbstverteilen erstellen
+```
+
+## Veröffentlichen
+
+Firefox installiert dauerhaft nur signierte Erweiterungen.
+
+- **Über addons.mozilla.org:** Das Paket aus `packages/` im [Entwicklerbereich](https://addons.mozilla.org/developers/) hochladen. Weil der Code gebündelt wird, verlangt Mozilla zusätzlich den Quellcode und eine Bauanleitung.
+- **Selbst verteilen:** [API-Schlüssel](https://addons.mozilla.org/developers/addon/api/key/) erzeugen, als `WEB_EXT_API_KEY` und `WEB_EXT_API_SECRET` in der Umgebung setzen und `npm run sign` ausführen. Die Schlüssel gehören nicht ins Repository.
+
+Vor der ersten Signierung im Manifest prüfen:
+
+- `browser_specific_settings.gecko.id` identifiziert die Erweiterung und bleibt danach gleich.
+- `data_collection_permissions` steht auf `none`. Sobald die Erweiterung Daten erhebt oder überträgt, muss das hier [angegeben werden](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/).

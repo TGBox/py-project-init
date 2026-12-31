@@ -1,0 +1,43 @@
+name: "Firefox-Erweiterung"
+language: "TypeScript"
+description: "Firefox-Erweiterung (Add-on) mit TypeScript und Manifest V3: Popup oder Sidebar, optionales Content Script und Einstellungsseite, esbuild, ESLint, Vitest sowie Start, Prüfung, Paket und Signierung mit web-ext."
+options:
+  - id: "ui_type"
+    type: "select"
+    label: "Oberfläche"
+    description: "Was sich beim Klick auf das Symbol der Erweiterung öffnet"
+    default: "popup"
+    choices:
+      - value: "popup"
+        label: "Popup"
+        description: "Kleines Fenster direkt unter dem Symbol. Es schließt sich, sobald daneben geklickt wird."
+      - value: "sidebar"
+        label: "Sidebar"
+        description: "Bleibt neben der Webseite geöffnet, auch beim Wechsel zwischen Tabs. Nur Firefox für Desktop."
+  - id: "content_script"
+    type: "bool"
+    label: "Content Script (Webseiten verändern)"
+    description: "Skript, das auf ausgewählten Webseiten läuft. Das Beispiel blendet auf example.com einen Hinweis ein."
+    default: false
+  - id: "options_page"
+    type: "bool"
+    label: "Einstellungsseite"
+    description: "Einstellungsseite der Erweiterung, deren Werte im Browser gespeichert werden (Berechtigung storage)"
+    default: true
+  - id: "github_actions"
+    type: "bool"
+    label: "GitHub Actions CI (Typecheck, Lint, Test & Paket)"
+    description: "Automatisierter CI-Workflow mit Typprüfung, ESLint, Vitest, Manifest-Prüfung (web-ext lint) und fertigem Paket als Artefakt"
+    default: true
+file_conditions:
+  - pattern: ".github/"
+    when: "github_actions"
+  - pattern: "src/content.ts"
+    when: "content_script"
+  - pattern: "src/options.ts"
+    when: "options_page"
+  - pattern: "static/options.html"
+    when: "options_page"
+hooks:
+  post_create:
+    - ["npm", "install"]

@@ -32,6 +32,8 @@ ANDROID_MIPMAP_SIZES: dict[str, int] = {
     "mipmap-xxhdpi": 144,
     "mipmap-xxxhdpi": 192,
 }
+BROWSER_EXTENSION_TEMPLATES = ("chrome-extension", "firefox-extension")
+BROWSER_ICON_SIZES = (16, 32, 48, 128)
 ICON_FILE_DIALOG_FILTER = (
     "Icon- & Bilddateien (*.ico *.png *.svg *.icns *.jpg *.jpeg *.bmp *.webp);;"
     "ICO-Icons (*.ico);;"
@@ -273,6 +275,8 @@ def compute_icon_context(
             ctx["app_icon_favicon_type"] = "image/x-icon"
     elif template_id == "vscode-extension":
         ctx["app_icon_png"] = f"assets/{safe_name}.png"
+    elif template_id in BROWSER_EXTENSION_TEMPLATES:
+        ctx["app_icon_png"] = "static/icons/icon-128.png"
     elif template_id == "cpp-juce-vst":
         ctx["app_icon_png"] = f"assets/{safe_name}.png"
         ctx["app_icon_ico"] = f"assets/{safe_name}.ico"
@@ -350,6 +354,9 @@ def get_planned_icon_entries(
             entries["frontend/public/favicon.png"] = "Web App-Icon (PNG, 256×256)"
     elif template_id == "vscode-extension":
         entries[f"assets/{safe_name}.png"] = "Extension-Icon (PNG, 256×256)"
+    elif template_id in BROWSER_EXTENSION_TEMPLATES:
+        for size in BROWSER_ICON_SIZES:
+            entries[f"static/icons/icon-{size}.png"] = f"Erweiterungs-Icon ({size}×{size} PNG)"
     elif template_id == "cpp-juce-vst":
         entries[f"assets/{safe_name}.png"] = "Plugin-Icon (PNG, 256×256)"
         entries[f"assets/{safe_name}.ico"] = "App-Icon (ICO, Multi-Resolution)"
@@ -468,6 +475,11 @@ def write_project_icon_files(
         png_dst = target_dir / "assets" / f"{safe_name}.png"
         _write_png(png_dst, image, 256)
         _record(png_dst)
+    elif template_id in BROWSER_EXTENSION_TEMPLATES:
+        for size in BROWSER_ICON_SIZES:
+            dst = target_dir / "static" / "icons" / f"icon-{size}.png"
+            _write_png(dst, image, size)
+            _record(dst)
     elif template_id == "cpp-juce-vst":
         png_dst = target_dir / "assets" / f"{safe_name}.png"
         ico_dst = target_dir / "assets" / f"{safe_name}.ico"

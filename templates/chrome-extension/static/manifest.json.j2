@@ -1,0 +1,56 @@
+{% set permissions = [] %}
+{% if options_page %}{% set _ = permissions.append('"storage"') %}{% endif %}
+{% if ui_type == 'sidebar' %}{% set _ = permissions.append('"sidePanel"') %}{% endif %}
+{
+  "manifest_version": 3,
+  "name": "{{ project_name | strlit }}",
+  "version": "0.1.0",
+  "description": "{{ (description or 'Chrome-Erweiterung') | truncate(132, True, '…', 0) | strlit }}",
+{% if has_app_icon %}
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+{% endif %}
+  "action": {
+{% if ui_type != 'sidebar' %}
+    "default_popup": "panel.html",
+{% endif %}
+{% if has_app_icon %}
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    },
+{% endif %}
+    "default_title": "{{ project_name | strlit }}"
+  },
+{% if ui_type == 'sidebar' %}
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+{% endif %}
+  "background": {
+    "service_worker": "background.js"
+  },
+{% if permissions %}
+  "permissions": [{{ permissions | join(', ') }}],
+{% endif %}
+{% if options_page %}
+  "options_ui": {
+    "page": "options.html"
+  },
+{% endif %}
+{% if content_script %}
+  "content_scripts": [
+    {
+      "matches": ["https://example.com/*"],
+      "js": ["content.js"]
+    }
+  ],
+{% endif %}
+  "minimum_chrome_version": "116"
+}

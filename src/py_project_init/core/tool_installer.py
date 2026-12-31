@@ -64,7 +64,7 @@ TOOL_CATALOG: dict[str, ToolInfo] = {
     "npm": ToolInfo(
         tool_id="npm",
         display_name="Node.js & npm",
-        description="JavaScript/TypeScript-Laufzeit und Paketmanager (benötigt für Node, Web & VS Code Extensions).",
+        description="JavaScript/TypeScript-Laufzeit und Paketmanager (benötigt für Node, Web, VS Code- & Browser-Erweiterungen).",
         download_url="https://nodejs.org/",
         windows_fallback_dirs=(r"C:\Program Files\nodejs",),
     ),
