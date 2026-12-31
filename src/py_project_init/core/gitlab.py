@@ -118,30 +118,36 @@ class GitLabClient:
 
 # ── Token storage (Windows Credential Manager via keyring, env var as fallback) ──
 
-def load_token(base_url: str) -> str:
+def _token_key(base_url: str, scope: str = "") -> str:
+    url = base_url.strip().rstrip("/")
+    return f"{scope}|{url}" if scope else url
+
+
+def load_token(base_url: str, scope: str = "") -> str:
+    """Loads the token. With a scope (profile) only that profile's own entry counts, no fallback."""
     try:
         import keyring
-        token = keyring.get_password(KEYRING_SERVICE, base_url.strip().rstrip("/"))
+        token = keyring.get_password(KEYRING_SERVICE, _token_key(base_url, scope))
         if token:
             return token
     except Exception:
         pass
-    return os.environ.get("GITLAB_TOKEN", "")
+    return "" if scope else os.environ.get("GITLAB_TOKEN", "")
 
 
-def save_token(base_url: str, token: str) -> bool:
+def save_token(base_url: str, token: str, scope: str = "") -> bool:
     """Stores the token in the OS credential store. Returns False if unavailable."""
     try:
         import keyring
-        keyring.set_password(KEYRING_SERVICE, base_url.strip().rstrip("/"), token)
+        keyring.set_password(KEYRING_SERVICE, _token_key(base_url, scope), token)
         return True
     except Exception:
         return False
 
 
-def delete_token(base_url: str) -> None:
+def delete_token(base_url: str, scope: str = "") -> None:
     try:
         import keyring
-        keyring.delete_password(KEYRING_SERVICE, base_url.strip().rstrip("/"))
+        keyring.delete_password(KEYRING_SERVICE, _token_key(base_url, scope))
     except Exception:
         pass

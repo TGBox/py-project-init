@@ -208,8 +208,8 @@ class TestGitLabClient(unittest.TestCase):
         self.assertFalse(ctx.verify_flags & getattr(ssl, "VERIFY_X509_STRICT", 0))
 
     def test_api_url_and_path_encoding(self):
-        client = GitLabClient("https://gitlab.data-al.de/", " abc ")
-        self.assertEqual(client.api_url, "https://gitlab.data-al.de/api/v4")
+        client = GitLabClient("https://gitlab.example.com/", " abc ")
+        self.assertEqual(client.api_url, "https://gitlab.example.com/api/v4")
         self.assertEqual(client.token, "abc")
         self.assertEqual(client._enc("/development/cloud-net/"), "development%2Fcloud-net")
 

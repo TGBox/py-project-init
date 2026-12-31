@@ -59,8 +59,8 @@ QGroupBox {
     background-color: #24283b;
     border: 1px solid #2f354d;
     border-radius: 8px;
-    margin-top: 14px;
-    padding: 14px 12px 12px 12px;
+    margin-top: 12px;
+    padding: 10px 12px 8px 12px;
     font-weight: 600;
 }
 
@@ -100,8 +100,8 @@ QComboBox {
     color: #c0caf5;
     border: 1px solid #3b4261;
     border-radius: 6px;
-    padding: 6px 10px;
-    min-height: 24px;
+    padding: 4px 10px;
+    min-height: 22px;
 }
 
 QComboBox:focus, QComboBox:hover {
@@ -118,12 +118,8 @@ QComboBox::drop-down {
 }
 
 QComboBox::down-arrow {
-    image: none;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 5px solid #7aa2f7;
-    width: 0;
-    height: 0;
+    width: 12px;
+    height: 12px;
 }
 
 QComboBox QAbstractItemView {
@@ -317,18 +313,11 @@ QPushButton#toolButton {
     font-size: 12px;
 }
 
-/* Post-Creation Launcher Bar */
-QWidget#launcherBar QPushButton,
-QWidget#launcherBar QPushButton#successButton {
-    padding: 5px 8px;
-    font-size: 12px;
-}
-
 /* Quick Pill Buttons */
 QPushButton#pillButton {
     background-color: #1f2335;
     border: 1px solid #3b4261;
-    border-radius: 12px;
+    border-radius: 9px;
     padding: 3px 10px;
     font-size: 11px;
     color: #7aa2f7;
@@ -366,7 +355,29 @@ QCheckBox::indicator:hover {
 QCheckBox::indicator:checked {
     background-color: #7aa2f7;
     border-color: #7aa2f7;
-    image: none;
+}
+
+QRadioButton {
+    spacing: 8px;
+}
+
+QRadioButton::indicator {
+    width: 13px;
+    height: 13px;
+    border-radius: 8px;
+    border: 2px solid #3b4261;
+    background-color: #1a1b26;
+}
+
+QRadioButton::indicator:hover {
+    border-color: #7aa2f7;
+}
+
+QRadioButton::indicator:checked {
+    border: 5px solid #7aa2f7;
+    width: 7px;
+    height: 7px;
+    background-color: #1a1b26;
 }
 
 QCheckBox#indicatorOnly {
@@ -446,6 +457,15 @@ QToolTip {
 /* Labels */
 QLabel {
     color: #c0caf5;
+}
+
+QLabel, QCheckBox, QRadioButton, QWidget#plain {
+    background-color: transparent;
+}
+
+QLabel#rowLabel {
+    font-weight: 600;
+    color: #a9b1d6;
 }
 
 QLabel#formLabel {
