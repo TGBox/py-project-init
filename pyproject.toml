@@ -1,6 +1,6 @@
 [project]
 name = "py-project-init"
-version = "5.2.0"
+version = "5.3.0"
 description = "A python gui app to initialize new programming projects."
 readme = "README.md"
 authors = [
