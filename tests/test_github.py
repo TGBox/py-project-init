@@ -13,10 +13,14 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def _make_fake_client(
-    server_root: Path, existing: dict | None = None, server_default: str = "main", rename_errors: list | None = None
+    server_root: Path,
+    existing: dict | None = None,
+    server_default: str = "main",
+    rename_errors: list | None = None,
+    set_default_errors: list | None = None,
 ):
     """Builds a fake GitHub client whose 'repositories' are local bare repos."""
-    calls: dict[str, list] = {"create_repo": [], "pull_requests": [], "renames": []}
+    calls: dict[str, list] = {"create_repo": [], "pull_requests": [], "renames": [], "set_default": []}
 
     class FakeClient:
         def __init__(self, base_url="", token=""):
@@ -57,6 +61,15 @@ def _make_fake_client(
             bare = server_root / f"{repo}.git"
             _git(bare, "branch", "-m", old_name, new_name)
             return {"name": new_name}
+
+        def set_default_branch(self, owner, repo, default_branch):
+            if set_default_errors:
+                raise set_default_errors.pop(0)
+            calls["set_default"].append((owner, repo, default_branch))
+            bare = server_root / f"{repo}.git"
+            _git(bare, "rev-parse", "--verify", f"refs/heads/{default_branch}")
+            _git(bare, "symbolic-ref", "HEAD", f"refs/heads/{default_branch}")
+            return {"default_branch": default_branch}
 
         def create_pull_request(self, owner, repo, source, target, title, body=""):
             calls["pull_requests"].append((owner, repo, source, target))
@@ -160,13 +173,45 @@ class TestGitHubIntegration(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual(len(calls["renames"]), 1)
 
+    def test_rename_403_falls_back_to_git_push_and_set_default_branch(self):
+        fake, calls = _make_fake_client(
+            self.server,
+            rename_errors=[GitHubError("HTTP 403: Resource not accessible by personal access token", 403)],
+        )
+        context = self._context()
+        context["default_branch"] = "master"
+        target, problems = self._generate(fake, context)
+
+        self.assertEqual(problems, [])
+        self.assertEqual(calls["renames"], [])
+        self.assertEqual(calls["set_default"], [("my-org", "hub-net", "master")])
+        bare = self.server / "hub-net.git"
+        self.assertEqual(_git(bare, "symbolic-ref", "--short", "HEAD"), "master")
+        heads = _git(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+        self.assertEqual(sorted(heads), ["develop", "master"])
+        local = _git(target, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+        self.assertEqual(sorted(local), ["develop", "master"])
+        remotes = _git(target, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin").split()
+        self.assertNotIn("origin/main", remotes)
+        self.assertEqual(_git(target, "rev-parse", "--abbrev-ref", "master@{upstream}"), "origin/master")
+        self.assertEqual(_git(target, "rev-parse", "develop~1"), _git(target, "rev-parse", "origin/master"))
+        self.assertEqual(calls["pull_requests"], [("my-org", "hub-net", "develop", "master")])
+
     def test_failed_rename_is_reported_and_keeps_the_server_branch(self):
-        fake, calls = _make_fake_client(self.server, rename_errors=[GitHubError("Forbidden", 403)])
+        fake, calls = _make_fake_client(
+            self.server,
+            rename_errors=[GitHubError("Forbidden", 403)],
+            set_default_errors=[GitHubError("Forbidden", 403)],
+        )
         context = self._context()
         context["default_branch"] = "master"
         target, problems = self._generate(fake, context)
         self.assertEqual(len(problems), 1)
         self.assertIn("'master'", problems[0])
+        self.assertIn("Contents: Read and write", problems[0])
+        bare = self.server / "hub-net.git"
+        heads = _git(bare, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+        self.assertEqual(sorted(heads), ["develop", "main"])
         self.assertEqual(calls["pull_requests"], [("my-org", "hub-net", "develop", "main")])
         self.assertEqual(_git(target, "branch", "--show-current"), "develop")
 
@@ -371,6 +416,11 @@ class TestGitHubClient(unittest.TestCase):
                 else:
                     self._send(201, {"id": 10, "default_branch": "main", "clone_url": "x"})
 
+            def do_PATCH(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests_received.append((self.command, self.path, dict(self.headers), body))
+                self._send(200, {"default_branch": body.get("default_branch")})
+
             def _send(self, code, payload):
                 raw = json.dumps(payload).encode()
                 self.send_response(code)
@@ -401,6 +451,11 @@ class TestGitHubClient(unittest.TestCase):
             method, path, _headers, body = requests_received[-1]
             self.assertEqual((method, path), ("POST", "/repos/octocat/new-app/branches/main/rename"))
             self.assertEqual(body, {"new_name": "release/1"})
+
+            client.set_default_branch("octocat", "new-app", "master")
+            method, path, _headers, body = requests_received[-1]
+            self.assertEqual((method, path), ("PATCH", "/repos/octocat/new-app"))
+            self.assertEqual(body, {"default_branch": "master"})
 
             not_found = client.get_repo("octocat", "notfound")
             self.assertIsNone(not_found)

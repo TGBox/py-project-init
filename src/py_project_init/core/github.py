@@ -158,6 +158,11 @@ class GitHubClient:
         path = f"/repos/{self._enc(owner)}/{self._enc(repo)}/branches/{self._enc(old_name)}/rename"
         return self._request("POST", path, {"new_name": new_name})
 
+    def set_default_branch(self, owner: str, repo: str, default_branch: str) -> dict:
+        """Updates the repository's default branch (requires Administration: write)."""
+        path = f"/repos/{self._enc(owner)}/{self._enc(repo)}"
+        return self._request("PATCH", path, {"default_branch": default_branch})
+
     def create_pull_request(
         self, owner: str, repo: str, source: str, target: str, title: str, body: str = ""
     ) -> dict:

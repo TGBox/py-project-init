@@ -1,8 +1,22 @@
 # Changelog
 
+## SemVer v5.3.0
+
+- 2026-12-31 (82c422f): fix: fix main branch renaming not working
+
 ## SemVer v5.2.0
 
-- 2026-12-31 (0b4644a): fix: ensure that the generated build artifact of the project will get created with appropriate file details so that author, licence, version, etc. are correctly preconfigured
+- 2026-12-31 (f78cba2): Merge pull request #34 from TGBox/master-branch-fix
+- 2026-12-31 (b26b776): fix: fix github not accepting master default branch if different default branch is set
+- 2026-12-31 (756f1b2): Merge pull request #33 from TGBox/chrome-and-firefox-extensions-templates
+- 2026-12-31 (0b8dd5a): feat: add new templates for extensions for chrome and firefox
+- 2026-12-31 (83cf0c7): Merge pull request #32 from TGBox/optimization-fixes
+- 2026-12-31 (492f7db): fix: fix naming, paths and other small fixes
+- 2026-12-31 (1b66821): Merge pull request #31 from TGBox/optimization-fixes
+- 2026-12-31 (c763b30): feat: add new profiles for work and private repos to have them separated logically
+- 2026-12-31 (960d496): fix: prevent wrongfully setting a token for a new git address
+- 2026-12-31 (5b30241): Merge pull request #30 from TGBox/fix-build-artifact-file-details
+- 2026-12-31 (b991a69): fix: ensure that the generated build artifact of the project will get created with appropriate file details so that author, licence, version, etc. are correctly preconfigured
 
 ## SemVer v5.1.0
 

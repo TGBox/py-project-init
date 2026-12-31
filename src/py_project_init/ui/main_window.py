@@ -742,8 +742,8 @@ class MainWindow(QMainWindow):
             "Benötigte Berechtigungen:\n"
             "• Classic PAT: Scope 'repo'\n"
             "• Fine-Grained PAT (Repository access: 'All repositories'):\n"
-            "  - Administration: Read and write (Repository anlegen)\n"
-            "  - Contents: Read-only oder Read and write (Branches/Refs für Pull Requests lesen)\n"
+            "  - Administration: Read and write (Repository anlegen & Default-Branch setzen)\n"
+            "  - Contents: Read and write (empfohlen, für Branch-Umbenennung per API; Read-only reicht für Pull Requests)\n"
             "  - Pull requests: Read and write (Pull Request erstellen)"
         )
         self.github_test_btn = QPushButton("Verbindung testen")
@@ -3294,14 +3294,14 @@ class MainWindow(QMainWindow):
                     msg += (
                         "\n⚠️ Fine-Grained PAT: Keine Leseberechtigung für Repository-Contents erkannt.\n"
                         "Für automatische Pull Requests wird unter Repository permissions "
-                        "'Contents: Read-only' (oder 'Read and write') sowie 'Pull requests: Read and write' benötigt."
+                        "'Contents: Read-only' (besser 'Read and write') sowie 'Pull requests: Read and write' benötigt."
                     )
                 elif contents_ok is True:
                     msg += "\n✔ Fine-Grained PAT: 'Contents'-Lesezugriff vorhanden."
                 else:
                     msg += (
                         "\nℹ️ Fine-Grained PAT erkannt – bitte sicherstellen, dass 'Administration: Read and write', "
-                        "'Contents: Read-only' (oder 'Read and write') und 'Pull requests: Read and write' aktiv sind."
+                        "'Contents: Read and write' (mindestens 'Read-only') und 'Pull requests: Read and write' aktiv sind."
                     )
         except GitHubError as e:
             QApplication.restoreOverrideCursor()
@@ -3470,4 +3470,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main(sys.argv))

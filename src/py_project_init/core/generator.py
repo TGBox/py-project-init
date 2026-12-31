@@ -835,6 +835,7 @@ class TemplateManager:
                 log_callback(f"✖ {msg}")
                 problems.append(f"GitHub: {msg}")
                 return None
+            created_new_repo = False
             if repo:
                 log_callback(f"GitHub: Verwende vorhandenes leeres Repository {repo.get('html_url', full_path)}")
             else:
@@ -846,10 +847,8 @@ class TemplateManager:
                     visibility=cfg.get("visibility") or "private",
                     description=context.get("description", ""),
                 )
+                created_new_repo = True
                 log_callback(f"Erfolg: GitHub-Repository angelegt: {repo.get('html_url', full_path)}")
-                self._apply_github_default_branch(
-                    client, owner, name, repo, default_branch, log_callback, problems
-                )
         except GitHubError as e:
             log_callback(f"✖ GitHub-Fehler: {e}")
             problems.append(f"GitHub: {e}")
@@ -860,6 +859,11 @@ class TemplateManager:
         if res.returncode != 0:
             res = self._git(target_dir, "remote", "set-url", "origin", remote_url)
         log_callback(f"Git-Remote 'origin' gesetzt: {remote_url}")
+
+        if created_new_repo:
+            self._apply_github_default_branch(
+                target_dir, client, owner, name, repo, default_branch, log_callback, problems
+            )
 
         remote_default = repo.get("default_branch")
         based_on_remote = False
@@ -904,7 +908,15 @@ class TemplateManager:
         }
 
     def _apply_github_default_branch(
-        self, client: GitHubClient, owner: str, name: str, repo: dict, wanted: str, log_callback, problems: list[str]
+        self,
+        target_dir: Path,
+        client: GitHubClient,
+        owner: str,
+        name: str,
+        repo: dict,
+        wanted: str,
+        log_callback,
+        problems: list[str],
     ) -> None:
         """Renames the initial branch of a repository created just now to the configured default branch."""
         current = repo.get("default_branch")
@@ -922,12 +934,87 @@ class TemplateManager:
                 if attempt < len(retry_delays) and e.status in (404, 409, 422, 500, 502, 503):
                     self._sleep(retry_delays[attempt])
                     continue
+                if e.status == 403 and self._rename_github_default_branch_via_git(
+                    target_dir, client, owner, name, current, wanted, log_callback
+                ):
+                    repo["default_branch"] = wanted
+                    log_callback(
+                        f"GitHub: Default-Branch per Git-Fallback von '{current}' auf '{wanted}' umgestellt."
+                    )
+                    return
                 msg = (
                     f"Default-Branch konnte nicht in '{wanted}' umbenannt werden, er heißt weiter '{current}': {e}"
                 )
+                if e.status == 403:
+                    msg += (
+                        " – Hinweis: Zum Umbenennen per API benötigt ein Fine-Grained PAT "
+                        "'Administration: Read and write' sowie 'Contents: Read and write'."
+                    )
                 log_callback(f"✖ {msg}")
                 problems.append(f"GitHub: {msg}")
                 return
+
+    def _rename_github_default_branch_via_git(
+        self,
+        target_dir: Path,
+        client: GitHubClient,
+        owner: str,
+        name: str,
+        current: str,
+        wanted: str,
+        log_callback,
+    ) -> bool:
+        """Fallback when rename_branch returns 403: push commit via git, switch default_branch via PATCH, delete old."""
+        set_default = getattr(client, "set_default_branch", None)
+        if not callable(set_default):
+            return False
+
+        res = self._git(target_dir, "fetch", "origin", current)
+        for delay in (1.0, 2.0, 4.0):
+            if res.returncode == 0:
+                break
+            self._sleep(delay)
+            res = self._git(target_dir, "fetch", "origin", current)
+        if res.returncode != 0:
+            return False
+
+        res = self._git(
+            target_dir,
+            "push",
+            "--no-verify",
+            "origin",
+            f"refs/remotes/origin/{current}:refs/heads/{wanted}",
+        )
+        if res.returncode != 0:
+            return False
+
+        retry_delays = (1.0, 2.0)
+        switched = False
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                set_default(owner, name, wanted)
+                switched = True
+                break
+            except GitHubError as e:
+                if attempt < len(retry_delays) and e.status in (404, 409, 422, 500, 502, 503):
+                    self._sleep(retry_delays[attempt])
+                    continue
+                break
+
+        if not switched:
+            self._git(target_dir, "push", "--no-verify", "origin", "--delete", wanted)
+            return False
+
+        del_res = self._git(target_dir, "push", "--no-verify", "origin", "--delete", current)
+        if del_res.returncode != 0:
+            output = del_res.stderr.strip() or del_res.stdout.strip()
+            log_callback(
+                f"Hinweis: Alter Branch '{current}' konnte auf GitHub nicht gelöscht werden: "
+                f"{_summarize_output(output)}"
+            )
+
+        self._git(target_dir, "update-ref", "-d", f"refs/remotes/origin/{current}")
+        return True
 
     @staticmethod
     def _is_transient_github_pr_error(exc: GitHubError) -> bool:
