@@ -13,6 +13,11 @@ from py_project_init.core.icon_utils import (
     get_planned_icon_entries,
     write_project_icon_files,
 )
+from py_project_init.core.readme_badges import (
+    README_BADGES_OPTION_ID,
+    inject_readme_badges,
+    is_readme_badges_enabled,
+)
 from py_project_init.core.release_script import (
     RELEASE_SCRIPT_OPTION_ID,
     RELEASE_SCRIPT_REL_PATH,
@@ -316,6 +321,9 @@ class TemplateManager:
                     template = env.get_template(str(rel_path / file).replace("\\", "/"))
                     rendered_content = template.render(context)
 
+                    if rel_path == Path(".") and dest_filename == "README.md":
+                        rendered_content = inject_readme_badges(rendered_content, context)
+
                     # Smart .gitignore merge
                     if dest_filename == ".gitignore" and dest_file.exists():
                         merged = self._merge_gitignore(dest_file.read_text(encoding="utf-8"), rendered_content)
@@ -329,6 +337,17 @@ class TemplateManager:
                         merged = self._merge_gitignore(dest_file.read_text(encoding="utf-8"), src_file.read_text(encoding="utf-8"))
                         dest_file.write_text(merged, encoding="utf-8")
                         log_callback("Aktualisiert (zusammengeführt): .gitignore")
+                    elif rel_path == Path(".") and dest_filename == "README.md":
+                        try:
+                            readme_text = src_file.read_text(encoding="utf-8")
+                        except UnicodeDecodeError:
+                            dest_file.write_bytes(src_file.read_bytes())
+                        else:
+                            dest_file.write_text(
+                                inject_readme_badges(readme_text, context),
+                                encoding="utf-8",
+                            )
+                        log_callback(f"Angelegt: {dest_file.relative_to(target_dir)}")
                     else:
                         dest_file.write_bytes(src_file.read_bytes())
                         log_callback(f"Angelegt: {dest_file.relative_to(target_dir)}")
@@ -829,6 +848,8 @@ class TemplateManager:
                 ctx[RELEASE_SCRIPT_OPTION_ID] = True
         else:
             ctx[RELEASE_SCRIPT_OPTION_ID] = False
+
+        ctx[README_BADGES_OPTION_ID] = is_readme_badges_enabled(ctx)
 
         return ctx
 
@@ -1578,6 +1599,9 @@ class TemplateManager:
                     if dest_filename == ".gitignore" and ".gitignore" in files_map:
                         rendered_content = self._merge_gitignore(files_map[".gitignore"]["content"] or "", rendered_content)
 
+                    if full_rel_path == "README.md":
+                        rendered_content = inject_readme_badges(rendered_content, context)
+
                     files_map[full_rel_path] = {
                         "is_dir": False,
                         "content": rendered_content,
@@ -1585,13 +1609,18 @@ class TemplateManager:
                     }
                 else:
                     src_file = root / file
+                    is_binary = False
                     try:
                         content = src_file.read_text(encoding="utf-8")
                     except UnicodeDecodeError:
+                        is_binary = True
                         content = f"[Binärdatei: {src_file.stat().st_size} Bytes]"
 
                     if dest_filename == ".gitignore" and ".gitignore" in files_map:
                         content = self._merge_gitignore(files_map[".gitignore"]["content"] or "", content)
+
+                    if full_rel_path == "README.md" and not is_binary:
+                        content = inject_readme_badges(content, context)
 
                     files_map[full_rel_path] = {
                         "is_dir": False,

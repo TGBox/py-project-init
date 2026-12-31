@@ -158,6 +158,19 @@ if [ -z "$CURRENT_VERSION" ]; then
     fi
   fi
 fi
+if [ -z "$CURRENT_VERSION" ] && [ -f "README.md" ]; then
+  CURRENT_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import re
+try:
+    with open('README.md', 'r', encoding='utf-8') as f:
+        m = re.search(r'https://img\.shields\.io/badge/version-v?(\d+\.\d+\.\d+)-', f.read())
+        if m:
+            print(m.group(1))
+except Exception:
+    pass
+EOF
+)
+fi
 CURRENT_VERSION=$(echo "$CURRENT_VERSION" | sed -e 's/^v//')
 
 # Mögliche nächste SemVer-Stufen berechnen
@@ -608,6 +621,37 @@ if m:
 " 2>/dev/null)
     if [ -n "$GRADLE_FILE" ] && [ -f "$GRADLE_FILE" ]; then
       git add "$GRADLE_FILE"
+    fi
+  fi
+
+  # ---------------------------------------------------------------------------
+  # README.md Version-Badge (Shields.io) synchronisieren
+  # ---------------------------------------------------------------------------
+  README_TARGET_VERSION="$NEW_VERSION"
+  if [ -n "$README_TARGET_VERSION" ] && [ -f "README.md" ]; then
+    README_BADGE_UPDATED=$("$PYTHON_BIN" - "$README_TARGET_VERSION" << 'EOF'
+import re, sys
+
+new_ver = sys.argv[1].lstrip('vV').strip()
+if not new_ver:
+    sys.exit(0)
+
+try:
+    with open('README.md', 'r', encoding='utf-8') as f:
+        content = f.read()
+    pattern = r'(https://img\.shields\.io/badge/version-)(v?)(\d+\.\d+\.\d+)(-[^\s)\]]+)'
+    updated = re.sub(pattern, rf'\g<1>\g<2>{new_ver}\g<4>', content)
+    if updated != content:
+        with open('README.md', 'w', encoding='utf-8') as f:
+            f.write(updated)
+        print('updated')
+except Exception:
+    pass
+EOF
+)
+    if [ "$README_BADGE_UPDATED" = "updated" ]; then
+      git add README.md
+      echo "README.md: Version-Badge -> $README_TARGET_VERSION"
     fi
   fi
 fi

@@ -1040,6 +1040,24 @@ class MainWindow(QMainWindow):
         author_row.addLayout(vbox_email)
         author_row.addLayout(vbox_license)
         adv_layout.addLayout(author_row)
+
+        self.readme_badges_cb = _add_wrapping_checkbox(
+            adv_layout,
+            "README-Badges (Shields.io) einfügen",
+            description=(
+                "Fügt oben in der README.md Pills im Flat-Stil für Projektversion "
+                "und Lizenz (sofern vorhanden) ein."
+            ),
+            checked=True,
+            tooltip=(
+                "Das Versions-Badge wird bei SemVer-Bumps durch den post-commit Hook "
+                "und scripts/release.ps1 automatisch aktualisiert."
+            ),
+        )
+        self.readme_badges_cb.toggled.connect(
+            lambda checked: self.settings.setValue("enable_readme_badges", checked)
+        )
+        self.readme_badges_cb.toggled.connect(lambda _: self._update_summary())
         tab3_layout.addWidget(self.advanced_box)
 
         scripts_box = QGroupBox("Projekt-Skripte & Befehle (pyproject.toml / package.json)")
@@ -1381,6 +1399,9 @@ class MainWindow(QMainWindow):
             and self.option_checkboxes["release_script"].isChecked()
         ):
             features.append("📦 Release-Skript")
+
+        if hasattr(self, "readme_badges_cb") and self.readme_badges_cb.isChecked():
+            features.append("🏷️ README-Badges")
 
         if hasattr(self, "auto_open_combo"):
             auto_id = self.auto_open_combo.currentData() or "none"
@@ -2068,6 +2089,9 @@ class MainWindow(QMainWindow):
         idx = self.license_combo.findText(saved_license)
         if idx >= 0:
             self.license_combo.setCurrentIndex(idx)
+        self.readme_badges_cb.setChecked(
+            self.settings.value("enable_readme_badges", True, type=bool)
+        )
 
         # Restore Remote settings (GitLab / GitHub)
         gl_enabled = self.settings.value("gitlab_enabled", False, type=bool)
@@ -2129,6 +2153,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("author_name", self.author_input.text().strip())
         self.settings.setValue("author_email", self.email_input.text().strip())
         self.settings.setValue("license", self.license_combo.currentText())
+        self.settings.setValue("enable_readme_badges", self.readme_badges_cb.isChecked())
         self._save_gitlab_settings()
         self._save_github_settings()
         self._save_scripts_settings()
@@ -2255,6 +2280,11 @@ class MainWindow(QMainWindow):
             "author": self.author_input.text().strip(),
             "author_email": self.email_input.text().strip(),
             "license": license_val,
+            "enable_readme_badges": (
+                self.readme_badges_cb.isChecked()
+                if hasattr(self, "readme_badges_cb")
+                else True
+            ),
             "app_icon_path": self.icon_path_input.text().strip() if hasattr(self, "icon_path_input") else "",
             "custom_scripts": self._get_custom_scripts_dict(),
             "enable_git_hooks": self.git_hooks_enable_cb.isChecked(),

@@ -356,6 +356,72 @@ class TestReleaseScript(unittest.TestCase):
                 finally:
                     window.close()
 
+    def test_powershell_set_readme_version_badge(self):
+        """Verifies rendered release.ps1 defines and executes Set-ReadmeVersionBadge properly."""
+        script_text = render_release_script(
+            "python-cli",
+            self._base_context("demo-app"),
+            assets_dir=self.assets_dir,
+        )
+        self.assertIn("function Set-ReadmeVersionBadge", script_text)
+
+        if sys.platform != "win32" or not shutil.which("powershell.exe"):
+            self.skipTest("Windows PowerShell is required for Set-ReadmeVersionBadge execution test.")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            ps_script = tmp_dir / "release.ps1"
+            ps_script.write_text(script_text, encoding="utf-8-sig")
+
+            # Case 1: README with version + license badges
+            repo_badges = tmp_dir / "with_badges"
+            repo_badges.mkdir()
+            readme_badges = repo_badges / "README.md"
+            readme_badges.write_text(
+                "# demo-app\n\n"
+                "![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat)\n"
+                "![Lizenz](https://img.shields.io/badge/license-MIT-green?style=flat)\n",
+                encoding="utf-8",
+            )
+
+            # Case 2: README without Shields.io version badge
+            repo_plain = tmp_dir / "plain"
+            repo_plain.mkdir()
+            plain_text = "# plain-app\n\nNo badges here.\n"
+            readme_plain = repo_plain / "README.md"
+            readme_plain.write_text(plain_text, encoding="utf-8")
+
+            escaped_ps = str(ps_script).replace("'", "''")
+            escaped_b = str(repo_badges).replace("'", "''")
+            escaped_p = str(repo_plain).replace("'", "''")
+            run_cmd = (
+                "$tokens = $null; $errs = $null; "
+                f"$ast = [System.Management.Automation.Language.Parser]::ParseFile('{escaped_ps}', [ref]$tokens, [ref]$errs); "
+                "if ($errs.Count -gt 0) { Write-Error 'Parse failed'; exit 1 }; "
+                "$fnNames = @('Write-Utf8NoBom', 'Set-ReadmeVersionBadge'); "
+                "$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $fnNames -contains $n.Name }, $true); "
+                "foreach ($f in $fns) { Invoke-Expression $f.Extent.Text }; "
+                f"$r1 = Set-ReadmeVersionBadge -RepoRoot '{escaped_b}' -NewVersion '1.2.3'; "
+                f"$r2 = Set-ReadmeVersionBadge -RepoRoot '{escaped_p}' -NewVersion '1.2.3'; "
+                "Write-Output \"R1:$([bool]$r1)\"; "
+                "Write-Output \"R2:$([bool]$r2)\""
+            )
+            res = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", run_cmd],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(res.returncode, 0, msg=f"{res.stdout}\n{res.stderr}")
+            self.assertIn("R1:True", res.stdout)
+            self.assertIn("R2:False", res.stdout)
+
+            updated_txt = readme_badges.read_text(encoding="utf-8")
+            self.assertIn("https://img.shields.io/badge/version-1.2.3-blue?style=flat", updated_txt)
+            self.assertIn("https://img.shields.io/badge/license-MIT-green?style=flat", updated_txt)
+            self.assertEqual(readme_plain.read_text(encoding="utf-8"), plain_text)
+
 
 if __name__ == "__main__":
     unittest.main()

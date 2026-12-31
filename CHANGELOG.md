@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v5.1.0
+
+- 2026-12-31 (f17b6f6): feat: add option to create the readme with automatically updated badges to reflect semver and licences - turned on by default, can be disabled
+
 ## SemVer v5.0.0
 
-- 2026-12-26 (1f274fb): feat: add py-ico with full functionality to the project scaffolder app - allows the user to create the icon file that will get added to the project folder, before adding it
+- 2026-12-26 (a619189): Merge pull request #28 from TGBox/intergrate-py-ico
+- 2026-12-26 (31df924): feat: add py-ico with full functionality to the project scaffolder app - allows the user to create the icon file that will get added to the project folder, before adding it
 
 ## SemVer v4.0.0
 

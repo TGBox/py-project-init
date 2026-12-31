@@ -1862,6 +1862,83 @@ class TestGitHooks(unittest.TestCase):
             invoked = log_file.read_text(encoding="utf-8")
             self.assertIn("pyinstaller src/main.py --onefile --icon assets/custom.ico", invoked)
 
+    def test_post_commit_updates_readme_version_badge(self):
+        """Verifies post-commit bumps the Shields.io version badge in README.md and leaves license/plain READMEs untouched."""
+        hook_path = self.hooks_dir / "post-commit"
+        env = os.environ.copy()
+        env["GIT_HOOKS_NON_INTERACTIVE"] = "1"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Case 1: README with version + license badges
+            proj = Path(tmp) / "proj_with_badges"
+            proj.mkdir()
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj, check=True)
+            (proj / "pyproject.toml").write_text(
+                '[project]\nname = "badge-app"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (proj / "README.md").write_text(
+                "# badge-app\n\n"
+                "![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat)\n"
+                "![Lizenz](https://img.shields.io/badge/license-MIT-green?style=flat)\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "chore: init"], cwd=proj, check=True, capture_output=True)
+
+            (proj / "app.py").write_text("print('feature')\n", encoding="utf-8")
+            subprocess.run(["git", "add", "app.py"], cwd=proj, check=True)
+            subprocess.run(["git", "commit", "-m", "feat: add app"], cwd=proj, check=True, capture_output=True)
+
+            res = subprocess.run(
+                [self.bash, str(hook_path)],
+                cwd=proj,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, msg=f"{res.stdout}\n{res.stderr}")
+            self.assertIn('version = "0.2.0"', (proj / "pyproject.toml").read_text(encoding="utf-8"))
+            readme_after = (proj / "README.md").read_text(encoding="utf-8")
+            self.assertIn("https://img.shields.io/badge/version-0.2.0-blue?style=flat", readme_after)
+            self.assertIn("https://img.shields.io/badge/license-MIT-green?style=flat", readme_after)
+            status = subprocess.check_output(["git", "status", "--porcelain"], cwd=proj, text=True).strip()
+            self.assertEqual(status, "")
+
+            # Case 2: README without Shields.io version badge remains untouched
+            proj_plain = Path(tmp) / "proj_plain"
+            proj_plain.mkdir()
+            subprocess.run(["git", "init", "-b", "main"], cwd=proj_plain, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=proj_plain, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=proj_plain, check=True)
+            (proj_plain / "pyproject.toml").write_text(
+                '[project]\nname = "plain-app"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            original_plain = "# plain-app\n\nNo badges here.\n"
+            (proj_plain / "README.md").write_text(original_plain, encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=proj_plain, check=True)
+            subprocess.run(["git", "commit", "-m", "chore: init"], cwd=proj_plain, check=True, capture_output=True)
+
+            (proj_plain / "app.py").write_text("print('feature')\n", encoding="utf-8")
+            subprocess.run(["git", "add", "app.py"], cwd=proj_plain, check=True)
+            subprocess.run(["git", "commit", "-m", "feat: add app"], cwd=proj_plain, check=True, capture_output=True)
+
+            res_plain = subprocess.run(
+                [self.bash, str(hook_path)],
+                cwd=proj_plain,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_plain.returncode, 0, msg=f"{res_plain.stdout}\n{res_plain.stderr}")
+            self.assertIn('version = "0.2.0"', (proj_plain / "pyproject.toml").read_text(encoding="utf-8"))
+            self.assertEqual((proj_plain / "README.md").read_text(encoding="utf-8"), original_plain)
+
 
 if __name__ == "__main__":
     unittest.main()

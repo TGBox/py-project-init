@@ -277,6 +277,16 @@ function Get-ProjectVersionInfo {
         }
     }
 
+    # Fallback: Shields.io version badge in README.md
+    $readmePath = Join-Path $RepoRoot "README.md"
+    if (Test-Path -LiteralPath $readmePath) {
+        $readmeContent = [System.IO.File]::ReadAllText($readmePath, [System.Text.Encoding]::UTF8)
+        $badgeMatch = [regex]::Match($readmeContent, 'https://img\.shields\.io/badge/version-v?(\d+\.\d+\.\d+)-')
+        if ($badgeMatch.Success) {
+            return @{ Version = $badgeMatch.Groups[1].Value; Source = "readme_badge"; File = "" }
+        }
+    }
+
     return @{ Version = "0.1.0"; Source = "default"; File = $info.File }
 }
 
@@ -338,6 +348,25 @@ function Set-ProjectVersionFile {
     if ($updated -ne $content) {
         Write-Utf8NoBom -Path $path -Content $updated
         return $path
+    }
+    return $null
+}
+
+function Set-ReadmeVersionBadge {
+    param(
+        [string]$RepoRoot,
+        [string]$NewVersion
+    )
+    $readmePath = Join-Path $RepoRoot "README.md"
+    if (-not (Test-Path -LiteralPath $readmePath)) {
+        return $null
+    }
+    $content = [System.IO.File]::ReadAllText($readmePath, [System.Text.Encoding]::UTF8)
+    $pattern = '(https://img\.shields\.io/badge/version-)(v?)(\d+\.\d+\.\d+)(-[^\s)\]]+)'
+    $updated = [regex]::Replace($content, $pattern, "`${1}`${2}$NewVersion`${4}")
+    if ($updated -ne $content) {
+        Write-Utf8NoBom -Path $readmePath -Content $updated
+        return $readmePath
     }
     return $null
 }
@@ -1201,20 +1230,32 @@ try {
             exit 0
         }
 
-        # 5. Update version file if changed
-        if ($versionChanged -and -not [string]::IsNullOrWhiteSpace($versionInfo.File)) {
-            $updatedFile = Set-ProjectVersionFile -VersionInfo $versionInfo -NewVersion $targetVersion
-            if ($null -ne $updatedFile) {
-                Write-Info "Aktualisiere Versionsdatei auf $targetVersion ($updatedFile)..."
+        # 5. Update version file and README badge if changed
+        if ($versionChanged) {
+            $updatedFiles = New-Object System.Collections.Generic.List[string]
+            if (-not [string]::IsNullOrWhiteSpace($versionInfo.File)) {
+                $updatedFile = Set-ProjectVersionFile -VersionInfo $versionInfo -NewVersion $targetVersion
+                if ($null -ne $updatedFile) {
+                    $updatedFiles.Add($updatedFile)
+                }
+            }
+            $updatedReadme = Set-ReadmeVersionBadge -RepoRoot $repoRoot -NewVersion $targetVersion
+            if ($null -ne $updatedReadme) {
+                $updatedFiles.Add($updatedReadme)
+            }
+            if ($updatedFiles.Count -gt 0) {
+                Write-Info "Aktualisiere Versionsdatei(en) auf $targetVersion ($($updatedFiles -join ', '))..."
                 $prevChangelogFlag = $env:GIT_CHANGELOG_RUNNING
                 $env:GIT_CHANGELOG_RUNNING = "1"
                 try {
-                    Invoke-ExternalCommand -FilePath "git" -Arguments @("add", $updatedFile) -ErrorMessage "Versionsdatei konnte nicht gestagt werden." | Out-Null
+                    foreach ($fileToStage in $updatedFiles) {
+                        Invoke-ExternalCommand -FilePath "git" -Arguments @("add", $fileToStage) -ErrorMessage "Versionsdatei konnte nicht gestagt werden: $fileToStage" | Out-Null
+                    }
                     Invoke-ExternalCommand -FilePath "git" -Arguments @("commit", "-m", "chore(release): $targetTag") -ErrorMessage "Versions-Commit fehlgeschlagen." | Out-Null
                 } finally {
                     $env:GIT_CHANGELOG_RUNNING = $prevChangelogFlag
                 }
-                Write-Success "Versionsdatei aktualisiert und committet."
+                Write-Success "Versionsdatei(en) aktualisiert und committet."
             }
         }
 

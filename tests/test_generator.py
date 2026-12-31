@@ -1925,6 +1925,143 @@ class TestTemplateManager(unittest.TestCase):
                 "assets/GenIconApp.ico",
             )
 
+    def test_readme_badges_helpers_and_injection(self):
+        """Verifies Shields.io badge helpers, escaping, duplicate guard, and template injection."""
+        from py_project_init.core.readme_badges import (
+            build_readme_badges_block,
+            escape_shields_segment,
+            inject_readme_badges,
+            update_readme_version_badge,
+        )
+
+        # Escaping rules for Shields.io static badges
+        self.assertEqual(escape_shields_segment("MIT"), "MIT")
+        self.assertEqual(escape_shields_segment("Apache-2.0"), "Apache--2.0")
+        self.assertEqual(escape_shields_segment("GPL-3.0"), "GPL--3.0")
+        self.assertEqual(escape_shields_segment("BSD-3-Clause"), "BSD--3--Clause")
+        self.assertEqual(escape_shields_segment("Proprietary"), "Proprietary")
+
+        # Badge block with and without license
+        block_mit = build_readme_badges_block("0.1.0", "MIT")
+        self.assertIn("https://img.shields.io/badge/version-0.1.0-blue?style=flat", block_mit)
+        self.assertIn("https://img.shields.io/badge/license-MIT-green?style=flat", block_mit)
+
+        block_apache = build_readme_badges_block("v0.2.3", "Apache-2.0")
+        self.assertIn("https://img.shields.io/badge/version-0.2.3-blue?style=flat", block_apache)
+        self.assertIn("https://img.shields.io/badge/license-Apache--2.0-green?style=flat", block_apache)
+
+        for empty_lic in ("", "Keine", "none", "  "):
+            block_no_lic = build_readme_badges_block("0.1.0", empty_lic)
+            self.assertIn("img.shields.io/badge/version-0.1.0-blue?style=flat", block_no_lic)
+            self.assertNotIn("img.shields.io/badge/license-", block_no_lic)
+
+        # Duplicate guard
+        sample = "# Demo\n\nBody text.\n"
+        once = inject_readme_badges(sample, {"license": "MIT"})
+        twice = inject_readme_badges(once, {"license": "MIT"})
+        self.assertEqual(once, twice)
+        self._assert_markdownlint_compliant(once)
+
+        # Version update helper (with and without 'v' prefix, and no-op when absent)
+        updated = update_readme_version_badge(once, "v1.4.2")
+        self.assertIn("version-1.4.2-blue?style=flat", updated)
+        self.assertIn("license-MIT-green?style=flat", updated)
+
+        v_prefixed = "# Demo\n\n![Version](https://img.shields.io/badge/version-v0.1.0-blue?style=flat)\n"
+        self.assertIn("version-v2.0.0-blue?style=flat", update_readme_version_badge(v_prefixed, "2.0.0"))
+        self.assertEqual(update_readme_version_badge(sample, "1.0.0"), sample)
+
+        # Preview & generate across templates
+        for tid in ("empty-project", "python-cli", "node-ts", "rust-cli"):
+            ctx_on = {"project_name": "badge-demo", "project_slug": "badge_demo", "license": "Apache-2.0"}
+            files_on = self.manager.preview(tid, ctx_on)
+            readme_on = files_on["README.md"]["content"]
+            lines_on = readme_on.split("\n")
+            self.assertEqual(lines_on[0], "# badge-demo")
+            self.assertEqual(lines_on[1], "")
+            self.assertEqual(
+                lines_on[2],
+                "![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat)",
+            )
+            self.assertEqual(
+                lines_on[3],
+                "![Lizenz](https://img.shields.io/badge/license-Apache--2.0-green?style=flat)",
+            )
+            self.assertEqual(lines_on[4], "")
+            self.assertTrue(readme_on.endswith("\n"))
+            self.assertFalse(readme_on.endswith("\n\n"))
+            if tid in ("empty-project", "node-ts"):
+                self._assert_markdownlint_compliant(readme_on)
+
+            ctx_no_lic = {
+                "project_name": "badge-demo",
+                "project_slug": "badge_demo",
+                "license": "Keine",
+            }
+            readme_no_lic = self.manager.preview(tid, ctx_no_lic)["README.md"]["content"]
+            self.assertIn("img.shields.io/badge/version-0.1.0-blue?style=flat", readme_no_lic)
+            self.assertNotIn("img.shields.io/badge/license-", readme_no_lic)
+
+            ctx_off = {
+                "project_name": "badge-demo",
+                "project_slug": "badge_demo",
+                "license": "MIT",
+                "enable_readme_badges": False,
+            }
+            readme_off = self.manager.preview(tid, ctx_off)["README.md"]["content"]
+            self.assertNotIn("img.shields.io/badge/version-", readme_off)
+            self.assertNotIn("img.shields.io/badge/license-", readme_off)
+
+        # Nested README must NOT receive root badges
+        gs_files = self.manager.preview(
+            "ghostscript-wasm",
+            {
+                "project_name": "gs-badge-demo",
+                "project_slug": "gs_badge_demo",
+                "wasm_runtime": "local_wasm",
+                "license": "MIT",
+            },
+        )
+        self.assertIn("img.shields.io/badge/version-0.1.0-blue?style=flat", gs_files["README.md"]["content"])
+        self.assertNotIn("img.shields.io/badge/version-", gs_files["public/wasm/README.md"]["content"])
+
+        # Real generate() writes badges when enabled and omits when disabled
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target_on = Path(temp_dir) / "gen_badges_on"
+            self.manager.generate(
+                target_on,
+                "empty-project",
+                {
+                    "project_name": "gen_badges_on",
+                    "project_slug": "gen_badges_on",
+                    "license": "MIT",
+                    "enable_git_hooks": False,
+                    "enable_agent_configs": False,
+                },
+                log_callback=lambda _m: None,
+            )
+            txt_on = (target_on / "README.md").read_text(encoding="utf-8")
+            self.assertIn("img.shields.io/badge/version-0.1.0-blue?style=flat", txt_on)
+            self.assertIn("img.shields.io/badge/license-MIT-green?style=flat", txt_on)
+            self._assert_markdownlint_compliant(txt_on)
+
+            target_off = Path(temp_dir) / "gen_badges_off"
+            self.manager.generate(
+                target_off,
+                "empty-project",
+                {
+                    "project_name": "gen_badges_off",
+                    "project_slug": "gen_badges_off",
+                    "license": "MIT",
+                    "enable_readme_badges": False,
+                    "enable_git_hooks": False,
+                    "enable_agent_configs": False,
+                },
+                log_callback=lambda _m: None,
+            )
+            txt_off = (target_off / "README.md").read_text(encoding="utf-8")
+            self.assertNotIn("img.shields.io/badge/", txt_off)
+
 
 if __name__ == "__main__":
     unittest.main()
