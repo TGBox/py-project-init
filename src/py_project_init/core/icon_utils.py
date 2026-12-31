@@ -85,6 +85,14 @@ def _safe_project_name(project_name: str) -> str:
     return (project_name or "app").strip() or "app"
 
 
+def compute_unity_icon_guid(project_name: str) -> str:
+    """Computes a deterministic Unity asset GUID for the project's generated icon."""
+    return uuid.uuid5(
+        uuid.NAMESPACE_DNS,
+        f"py-project-init.unity-icon.{_safe_project_name(project_name)}",
+    ).hex
+
+
 def load_best_qimage(icon_path: Path, target_size: int = 256) -> QImage:
     """Loads an image or icon file, selecting the largest frame for multi-size formats."""
     reader = QImageReader(str(icon_path))
@@ -227,6 +235,7 @@ def compute_icon_context(
         "app_icon_favicon": "",
         "app_icon_favicon_type": "",
         "app_icon_godot_path": "icon.svg",
+        "unity_icon_guid": "",
     }
 
     if icon_path is None:
@@ -269,6 +278,7 @@ def compute_icon_context(
         ctx["app_icon_ico"] = f"assets/{safe_name}.ico"
     elif template_id == "unity-game":
         ctx["app_icon_png"] = f"Assets/Sprites/{safe_name}_icon.png"
+        ctx["unity_icon_guid"] = compute_unity_icon_guid(project_name)
     else:
         ctx["app_icon_ico"] = f"assets/{safe_name}.ico"
         if ext in (".png", ".svg"):
@@ -471,7 +481,10 @@ def write_project_icon_files(
         _write_png(png_dst, image, 256)
         _record(png_dst)
         meta_dst.parent.mkdir(parents=True, exist_ok=True)
-        meta_dst.write_text(_unity_texture_meta_content(), encoding="utf-8")
+        meta_dst.write_text(
+            _unity_texture_meta_content(guid=compute_unity_icon_guid(project_name)),
+            encoding="utf-8",
+        )
         _record(meta_dst)
     else:
         ico_dst = target_dir / "assets" / f"{safe_name}.ico"

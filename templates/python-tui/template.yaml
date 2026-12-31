@@ -22,6 +22,8 @@ file_conditions:
     when: "github_actions"
   - pattern: ".vscode/"
     when: "vscode"
+  - pattern: "src/build.py"
+    when: "release_script"
 hooks:
   pre_init:
     - ["uv", "init", "--bare"]

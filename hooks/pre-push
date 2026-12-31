@@ -765,6 +765,34 @@ except Exception:
     pass
 EOF
 )
+    elif [ -f "winres/winres.json" ] && [ -n "$PYTHON_BIN" ]; then
+        CURRENT_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import json, re
+try:
+    with open('winres/winres.json', 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    ver = data.get('RT_VERSION', {}).get('#1', {}).get('0000', {}).get('info', {}).get('0409', {}).get('ProductVersion', '')
+    m = re.search(r'(\d+\.\d+\.\d+)', str(ver))
+    if m:
+        print(m.group(1))
+except Exception:
+    pass
+EOF
+)
+    elif (compgen -G "src/*.csproj" >/dev/null 2>&1 || compgen -G "*.csproj" >/dev/null 2>&1) && [ -n "$PYTHON_BIN" ]; then
+        CURRENT_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import glob, re
+try:
+    for cf in sorted(glob.glob('src/*.csproj') + glob.glob('*.csproj')):
+        with open(cf, 'r', encoding='utf-8') as f:
+            m = re.search(r'<Version>(\d+\.\d+\.\d+)</Version>', f.read())
+            if m:
+                print(m.group(1))
+                break
+except Exception:
+    pass
+EOF
+)
     fi
 
     if [ -z "$CURRENT_VERSION" ]; then
@@ -809,6 +837,8 @@ fi
 BUILD_EXE=$(git config --bool hooks.buildexe 2>/dev/null || echo "false")
 if [ "$BUILD_EXE" = "true" ]; then
     BUILD_CMD=$(git config hooks.buildcmd 2>/dev/null || echo "")
+    TMP_VER_FILE=""
+    CLEANUP_SYSO=0
 
     if [ -z "$BUILD_CMD" ]; then
         if compgen -G "*.spec" >/dev/null 2>&1; then
@@ -842,13 +872,135 @@ if [ "$BUILD_EXE" = "true" ]; then
             if [ -n "$APP_ICON" ] && [ -f "$APP_ICON" ]; then
                 ICON_ARG=" --icon \"$APP_ICON\""
             fi
+            VER_ARG=""
+            UNAME_S=$(uname -s 2>/dev/null || echo "")
+            if ([ "$OS" = "Windows_NT" ] || [[ "$UNAME_S" =~ ^(MINGW|MSYS|CYGWIN) ]]) && [ -n "$PYTHON_BIN" ]; then
+                TMP_VER_FILE=$("$PYTHON_BIN" - << 'PYEOF' 2>/dev/null || true
+import datetime, os, re, tempfile
+try:
+    import tomllib
+except ImportError:
+    tomllib = None
+
+project = {}
+if tomllib is not None and os.path.isfile("pyproject.toml"):
+    with open("pyproject.toml", "rb") as fp:
+        project = (tomllib.load(fp)).get("project", {}) or {}
+elif os.path.isfile("pyproject.toml"):
+    raw = open("pyproject.toml", "r", encoding="utf-8").read()
+    m_name = re.search(r'(?m)^name\s*=\s*["\']([^"\']+)["\']', raw)
+    m_ver = re.search(r'(?m)^version\s*=\s*["\']([^"\']+)["\']', raw)
+    m_desc = re.search(r'(?m)^description\s*=\s*["\']([^"\']*)["\']', raw)
+    if m_name:
+        project["name"] = m_name.group(1)
+    if m_ver:
+        project["version"] = m_ver.group(1)
+    if m_desc:
+        project["description"] = m_desc.group(1)
+
+name = str(project.get("name") or os.path.basename(os.getcwd()) or "app").strip()
+slug = name.lower().replace("-", "_").replace(" ", "_")
+version = str(project.get("version") or "0.1.0").strip()
+desc = str(project.get("description") or name).strip()
+authors = project.get("authors") or []
+author = ""
+email = ""
+if authors and isinstance(authors[0], dict):
+    author = str(authors[0].get("name") or "").strip()
+    email = str(authors[0].get("email") or "").strip()
+elif authors and isinstance(authors[0], str):
+    author = authors[0].strip()
+lic_raw = project.get("license")
+lic = ""
+if isinstance(lic_raw, dict):
+    lic = str(lic_raw.get("text") or lic_raw.get("file") or "").strip()
+elif isinstance(lic_raw, str):
+    lic = lic_raw.strip()
+
+nums = [int(n) for n in re.findall(r"\d+", version)[:4]]
+while len(nums) < 4:
+    nums.append(0)
+vers_tuple = (nums[0], nums[1], nums[2], nums[3])
+file_ver = ".".join(str(n) for n in vers_tuple)
+year = datetime.datetime.now().year
+holder = author or name
+copyright_txt = f"\u00a9 {year} {holder} ({lic})" if lic else f"\u00a9 {year} {holder}"
+comments = " \u2013 ".join(p for p in (lic, email) if p)
+
+rows = [
+    ("CompanyName", holder),
+    ("FileDescription", desc),
+    ("FileVersion", file_ver),
+    ("InternalName", slug),
+    ("LegalCopyright", copyright_txt),
+    ("OriginalFilename", f"{name}.exe"),
+    ("ProductName", name),
+    ("ProductVersion", version),
+]
+if comments:
+    rows.append(("Comments", comments))
+
+structs = ",\n          ".join(f"StringStruct({k!r}, {v!r})" for k, v in rows)
+payload = (
+    "# UTF-8\n"
+    "VSVersionInfo(\n"
+    "  ffi=FixedFileInfo(\n"
+    f"    filevers={vers_tuple!r},\n"
+    f"    prodvers={vers_tuple!r},\n"
+    "    mask=0x3F,\n"
+    "    flags=0x0,\n"
+    "    OS=0x40004,\n"
+    "    fileType=0x1,\n"
+    "    subtype=0x0,\n"
+    "    date=(0, 0),\n"
+    "  ),\n"
+    "  kids=[\n"
+    "    StringFileInfo([\n"
+    "      StringTable(\n"
+    "        '040904B0',\n"
+    "        [\n"
+    f"          {structs}\n"
+    "        ],\n"
+    "      )\n"
+    "    ]),\n"
+    "    VarFileInfo([VarStruct('Translation', [1033, 1200])]),\n"
+    "  ],\n"
+    ")\n"
+)
+fd, tmp_path = tempfile.mkstemp(suffix="_version_info.txt")
+with os.fdopen(fd, "w", encoding="utf-8") as fp:
+    fp.write(payload)
+print(tmp_path)
+PYEOF
+)
+                TMP_VER_FILE="${TMP_VER_FILE%$'\r'}"
+                if [ -n "$TMP_VER_FILE" ] && [ -f "$TMP_VER_FILE" ]; then
+                    VER_ARG=" --version-file \"$TMP_VER_FILE\""
+                fi
+            fi
             if command -v uv >/dev/null 2>&1; then
-                BUILD_CMD="uv run pyinstaller \"$ENTRY\" --onefile${ICON_ARG}"
+                BUILD_CMD="uv run pyinstaller \"$ENTRY\" --onefile${ICON_ARG}${VER_ARG}"
             elif command -v pyinstaller >/dev/null 2>&1; then
-                BUILD_CMD="pyinstaller \"$ENTRY\" --onefile${ICON_ARG}"
+                BUILD_CMD="pyinstaller \"$ENTRY\" --onefile${ICON_ARG}${VER_ARG}"
             fi
         elif [ -f "Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
             BUILD_CMD="cargo build --release"
+        elif [ -f "go.mod" ] && command -v go >/dev/null 2>&1; then
+            GO_VER=""
+            if [ -f "winres/winres.json" ] && [ -n "$PYTHON_BIN" ]; then
+                GO_VER=$("$PYTHON_BIN" -c "import json,re; d=json.load(open('winres/winres.json',encoding='utf-8')); v=d.get('RT_VERSION',{}).get('#1',{}).get('0000',{}).get('info',{}).get('0409',{}).get('ProductVersion',''); m=re.search(r'(\d+\.\d+\.\d+)',str(v)); print(m.group(1) if m else '')" 2>/dev/null || true)
+            fi
+            if [ -z "$GO_VER" ]; then
+                GO_VER=$(git describe --tags --abbrev=0 2>/dev/null | sed -e 's/^v//' || echo "0.1.0")
+            fi
+            GO_APP_NAME=$(basename "$(pwd)")
+            mkdir -p dist
+            if [ -f "winres/winres.json" ] && command -v go-winres >/dev/null 2>&1; then
+                if go-winres make --in winres/winres.json --out rsrc; then
+                    CLEANUP_SYSO=1
+                fi
+            fi
+            BUILD_CMD="go build -ldflags=\"-s -w -X main.version=${GO_VER}\" -o \"dist/${GO_APP_NAME}.exe\" ."
         elif ([ -f "*.sln" ] || compgen -G "*.sln" >/dev/null 2>&1 || compgen -G "*/*.csproj" >/dev/null 2>&1) && command -v dotnet >/dev/null 2>&1; then
             BUILD_CMD="dotnet publish -c Release"
         elif [ -f "CMakeLists.txt" ] && command -v cmake >/dev/null 2>&1; then
@@ -865,6 +1017,8 @@ if [ "$BUILD_EXE" = "true" ]; then
     if [ -z "$BUILD_CMD" ]; then
         echo "FEHLER: hooks.buildexe ist aktiv, aber es konnte kein Build-Befehl ermittelt werden." >&2
         echo "Bitte 'git config hooks.buildcmd \"<befehl>\"' setzen." >&2
+        [ -n "$TMP_VER_FILE" ] && rm -f "$TMP_VER_FILE" 2>/dev/null || true
+        [ "$CLEANUP_SYSO" = "1" ] && rm -f rsrc_windows_*.syso 2>/dev/null || true
         exit 1
     fi
 
@@ -875,6 +1029,8 @@ if [ "$BUILD_EXE" = "true" ]; then
     ( eval "$BUILD_CMD" )
     BUILD_EXIT=$?
     set -e
+    [ -n "$TMP_VER_FILE" ] && rm -f "$TMP_VER_FILE" 2>/dev/null || true
+    [ "$CLEANUP_SYSO" = "1" ] && rm -f rsrc_windows_*.syso 2>/dev/null || true
     if [ $BUILD_EXIT -ne 0 ]; then
         echo "FEHLER: Exe-Build vor dem Push fehlgeschlagen ($BUILD_CMD). Push abgebrochen." >&2
         exit 1

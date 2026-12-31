@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ RELEASE_SUPPORTED_TEMPLATES: frozenset[str] = frozenset(
         "cpp-juce-vst",
         "godot-game",
         "unity-game",
+        "android-app",
     }
 )
 
@@ -55,6 +57,18 @@ def get_release_script_config(template_id: str, context: dict[str, Any]) -> dict
     default_branch = str(context.get("default_branch") or "main").strip() or "main"
     has_app_icon = bool(context.get("has_app_icon"))
     app_icon_ico = str(context.get("app_icon_ico") or "").strip()
+    description = str(context.get("description") or "").strip()
+    author = str(context.get("author") or "").strip()
+    author_email = str(context.get("author_email") or "").strip()
+    license_val = str(context.get("license") or "").strip()
+    current_year = str(context.get("current_year") or datetime.now().year).strip()
+    copyright_notice = str(context.get("copyright_notice") or "").strip()
+    if not copyright_notice:
+        holder = author or project_name
+        if license_val:
+            copyright_notice = f"© {current_year} {holder} ({license_val})"
+        else:
+            copyright_notice = f"© {current_year} {holder}"
 
     config: dict[str, Any] = {
         "template_id": template_id,
@@ -63,6 +77,12 @@ def get_release_script_config(template_id: str, context: dict[str, Any]) -> dict
         "default_branch": default_branch,
         "has_app_icon": has_app_icon,
         "app_icon_ico": app_icon_ico,
+        "description": description,
+        "author": author,
+        "author_email": author_email,
+        "license": license_val,
+        "current_year": current_year,
+        "copyright_notice": copyright_notice,
         "build_kind": "pyinstaller",
         "version_source": "pyproject",
         "pyinstaller_mode": "console",
@@ -102,7 +122,7 @@ def get_release_script_config(template_id: str, context: dict[str, Any]) -> dict
     elif template_id in {"rust-cli", "rust-gui", "rust-game"}:
         config.update(build_kind="cargo", version_source="cargo")
     elif template_id == "go-app":
-        config.update(build_kind="go", version_source="go_or_git")
+        config.update(build_kind="go", version_source="go_winres")
     elif template_id == "dotnet-app":
         config.update(
             build_kind="dotnet",
@@ -119,6 +139,8 @@ def get_release_script_config(template_id: str, context: dict[str, Any]) -> dict
         config.update(build_kind="godot", version_source="godot")
     elif template_id == "unity-game":
         config.update(build_kind="unity", version_source="unity")
+    elif template_id == "android-app":
+        config.update(build_kind="android_gradle", version_source="android_gradle")
 
     return config
 

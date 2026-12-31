@@ -1,0 +1,33 @@
+{
+{% if has_app_icon %}
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": {{ ("../" ~ app_icon_ico) | tojson }}
+    }
+  },
+{% endif %}
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.1.0.0",
+          "product_version": "0.1.0.0"
+        },
+        "info": {
+          "0409": {
+            "CompanyName": {{ (author or project_name) | tojson }},
+            "FileDescription": {{ (description or project_name) | tojson }},
+            "FileVersion": "0.1.0.0",
+            "InternalName": {{ project_slug | tojson }},
+            "LegalCopyright": {{ copyright_notice | tojson }},
+            "OriginalFilename": {{ (project_name ~ ".exe") | tojson }},
+            "ProductName": {{ project_name | tojson }},
+            "ProductVersion": "0.1.0"{% if metadata_comments %},
+            "Comments": {{ metadata_comments | tojson }}{% endif %}
+
+          }
+        }
+      }
+    }
+  }
+}

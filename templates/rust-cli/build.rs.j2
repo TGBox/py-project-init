@@ -1,10 +1,36 @@
 fn main() {
     #[cfg(windows)]
     {
+        println!("cargo:rerun-if-changed=Cargo.toml");
+{% if has_app_icon %}
+        println!("cargo:rerun-if-changed={{ app_icon_ico | replace('\\', '\\\\') | replace('"', '\\"') }}");
+{% endif %}
+
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("{{ app_icon_ico }}");
+        let pkg_desc = option_env!("CARGO_PKG_DESCRIPTION").unwrap_or("");
+        let file_desc = if pkg_desc.trim().is_empty() {
+            "{{ project_name | replace('\\', '\\\\') | replace('"', '\\"') }}"
+        } else {
+            pkg_desc
+        };
+
+        res.set("ProductName", "{{ project_name | replace('\\', '\\\\') | replace('"', '\\"') }}");
+        res.set("InternalName", "{{ project_slug | replace('\\', '\\\\') | replace('"', '\\"') }}");
+        res.set("OriginalFilename", "{{ project_name | replace('\\', '\\\\') | replace('"', '\\"') }}.exe");
+        res.set("FileDescription", file_desc);
+{% if author %}
+        res.set("CompanyName", "{{ author | replace('\\', '\\\\') | replace('"', '\\"') }}");
+{% endif %}
+        res.set("LegalCopyright", "{{ copyright_notice | replace('\\', '\\\\') | replace('"', '\\"') }}");
+{% if metadata_comments %}
+        res.set("Comments", "{{ metadata_comments | replace('\\', '\\\\') | replace('"', '\\"') }}");
+{% endif %}
+{% if has_app_icon %}
+        res.set_icon("{{ app_icon_ico | replace('\\', '\\\\') | replace('"', '\\"') }}");
+{% endif %}
+
         if let Err(err) = res.compile() {
-            println!("cargo:warning=App-Icon konnte nicht eingebettet werden: {err}");
+            println!("cargo:warning=Windows-Ressourcen konnten nicht eingebettet werden: {err}");
         }
     }
 }
