@@ -1,7 +1,6 @@
 import ctypes
 import html
 import json
-import os
 import re
 import sys
 import shutil
@@ -29,6 +28,8 @@ from py_project_init.core.launcher import (
     LaunchResult,
     launch_project,
 )
+from py_project_init.core.naming import is_entry_point, is_reserved_windows_name
+from py_project_init.core.paths import get_base_dir, get_user_templates_dir
 from py_project_init.core.tool_installer import get_tool_info, refresh_process_path
 from py_project_init.core.github import (
     GitHubClient,
@@ -112,28 +113,6 @@ def _server_origin(url: str) -> str:
     if host in ("www.github.com", "api.github.com"):
         host = "github.com"
     return f"{parsed.scheme.lower()}://{host}"
-
-
-def get_base_dir() -> Path:
-    """Returns the application base directory for both source and frozen runs."""
-    if getattr(sys, "frozen", False):
-        meipass = getattr(sys, "_MEIPASS", None)
-        if meipass:
-            return Path(meipass)
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent.parent.parent.parent
-
-
-def get_user_templates_dir() -> Path | None:
-    """Returns the permanent folder for own templates in the EXE, or None when run from source.
-
-    The bundled templates folder of a one-file EXE is a temporary directory that is deleted on exit.
-    """
-    if not getattr(sys, "frozen", False):
-        return None
-    base = os.environ.get("APPDATA")
-    root = Path(base) if base else Path.home() / ".config"
-    return root / "ProjectScaffolder" / "templates"
 
 
 def get_app_icon_path() -> Path | None:
@@ -301,6 +280,12 @@ class GenerateWorker(QThread):
         self._cancelled = True
         self.requestInterruption()
 
+    def _has_leftovers(self) -> bool:
+        try:
+            return self.target_dir.is_dir() and any(self.target_dir.iterdir())
+        except OSError:
+            return True
+
     def run(self):
         try:
             problems = self.generator.generate(
@@ -313,7 +298,9 @@ class GenerateWorker(QThread):
             self.finished_signal.emit(True, str(self.target_dir), False, problems or [])
         except InterruptedError:
             self.log_signal.emit("\n⚠ Vorgang wurde durch den Benutzer abgebrochen.")
-            self.finished_signal.emit(False, "", True, [])
+            # The path is only passed on if something could not be removed
+            leftover = str(self.target_dir) if self._has_leftovers() else ""
+            self.finished_signal.emit(False, leftover, True, [])
         except Exception as e:
             self.log_signal.emit(f"\nFehler: {str(e)}")
             self.finished_signal.emit(False, "", False, [])
@@ -362,6 +349,9 @@ class MainWindow(QMainWindow):
         self._recommended_agents: set[str] = set()
         self._applying_hook_level = False
         self.worker: GenerateWorker | None = None
+        self._close_after_generation = False
+        # Only some templates write the script table to a file; it is hidden for all others
+        self._scripts_supported = False
 
         self._init_menu()
         self._init_ui()
@@ -1074,7 +1064,7 @@ class MainWindow(QMainWindow):
         self.script_name_input = QLineEdit()
         self.script_name_input.setPlaceholderText("Skript-Name (z.B. format)")
         self.script_cmd_input = QLineEdit()
-        self.script_cmd_input.setPlaceholderText("Befehl (z.B. ruff format .)")
+        self.script_cmd_input.setPlaceholderText("Befehl")
         self.script_cmd_input.returnPressed.connect(self._add_custom_script)
         add_script_btn = QPushButton("➕ Hinzufügen")
         add_script_btn.setObjectName("toolButton")
@@ -1104,7 +1094,7 @@ class MainWindow(QMainWindow):
             signal.connect(lambda *_: self._update_summary())
         scripts_layout.addWidget(self.scripts_table)
         scripts_page_layout.addWidget(scripts_box, 1)
-        self.details_tabs.addTab(scripts_page, "Skripte")
+        self.scripts_tab_index = self.details_tabs.addTab(scripts_page, "Skripte")
 
         layout.addWidget(self.details_tabs, 1)
         self._add_close_button(self.details_dialog, layout)
@@ -1362,11 +1352,11 @@ class MainWindow(QMainWindow):
         agent_details_btn = QPushButton("Regeln...")
         agent_details_btn.setObjectName("toolButton")
         agent_details_btn.clicked.connect(lambda: self._open_details(1))
-        scripts_btn = QPushButton("Skripte...")
-        scripts_btn.setObjectName("toolButton")
-        scripts_btn.setToolTip("Skripte für pyproject.toml oder package.json bearbeiten")
-        scripts_btn.clicked.connect(lambda: self._open_details(2))
-        self._add_form_row(form, "Ausstattung:", self.agent_configs_enable_cb, agent_details_btn, scripts_btn)
+        self.scripts_btn = QPushButton("Skripte...")
+        self.scripts_btn.setObjectName("toolButton")
+        self.scripts_btn.setToolTip("Skripte für pyproject.toml oder package.json bearbeiten")
+        self.scripts_btn.clicked.connect(lambda: self._open_details(self.scripts_tab_index))
+        self._add_form_row(form, "Ausstattung:", self.agent_configs_enable_cb, agent_details_btn, self.scripts_btn)
         return group
 
     def _build_remote_row(self, owner_input: QLineEdit, visibility_combo: QComboBox) -> QWidget:
@@ -1706,7 +1696,7 @@ class MainWindow(QMainWindow):
         else:
             features.append("🤖 Agents inaktiv")
 
-        if self.scripts_table.rowCount():
+        if self._scripts_supported and self.scripts_table.rowCount():
             features.append(f"📜 {self.scripts_table.rowCount()} Skripte")
 
         if hasattr(self, "remote_gitlab_rb") and self.remote_gitlab_rb.isChecked():
@@ -1750,6 +1740,12 @@ class MainWindow(QMainWindow):
             self.name_error_label.setText(
                 "⚠ Nur Buchstaben, Ziffern, Bindestrich und Unterstrich erlaubt. "
                 "Muss mit einem Buchstaben beginnen."
+            )
+            self.name_error_label.setVisible(True)
+            return False
+        if is_reserved_windows_name(text):
+            self.name_error_label.setText(
+                f"⚠ „{text}“ ist unter Windows reserviert. Bitte einen anderen Namen wählen."
             )
             self.name_error_label.setVisible(True)
             return False
@@ -2038,7 +2034,6 @@ class MainWindow(QMainWindow):
         elif "tui" in t_id:
             return {
                 "main": "src.main:main",
-                "dev": "textual run --dev src/app.py",
                 "test": "pytest:main",
                 "format": "src.tools:format_code",
                 "lint": "src.tools:lint_code",
@@ -2132,10 +2127,23 @@ class MainWindow(QMainWindow):
         self._save_scripts_settings()
         self.statusBar().showMessage("Alle Skripte gelöscht.", 2500)
 
+    def _scripts_are_entry_points(self) -> bool:
+        """Returns True if the current template only accepts scripts of the form module:function."""
+        meta = self.template_manager.templates.get(self.template_combo.currentData() or "", {})
+        return self.template_manager.uses_entry_points(meta)
+
     def _add_custom_script(self):
         name = self.script_name_input.text().strip()
         cmd = self.script_cmd_input.text().strip()
         if not name or not cmd:
+            return
+        if self._scripts_are_entry_points() and not is_entry_point(cmd):
+            QMessageBox.warning(
+                self.details_dialog,
+                "Skript nicht möglich",
+                "Python-Vorlagen erlauben hier keine Konsolenbefehle, sonst schlägt „uv sync“ fehl.\n\n"
+                "Erlaubt ist die Form modul:funktion, zum Beispiel src.tools:format_code.",
+            )
             return
 
         self._add_or_update_script(name, cmd)
@@ -2172,15 +2180,16 @@ class MainWindow(QMainWindow):
             template_id = self.template_combo.currentData() or ""
 
         raw = self.settings.value(f"custom_scripts_{template_id}", None) if template_id else None
+        # Only a missing entry means "never edited"; an empty table was cleared on purpose
         if not raw:
             self._apply_recommended_scripts(template_id)
             return
 
         try:
             scripts = json.loads(raw) if isinstance(raw, str) else {}
-            if not scripts:
-                self._apply_recommended_scripts(template_id)
-                return
+            # Earlier versions recommended this command, although it breaks pyproject.toml
+            if template_id == "python-tui" and scripts.get("dev") == "textual run --dev src/app.py":
+                del scripts["dev"]
             self.scripts_table.setRowCount(0)
             for name, cmd in scripts.items():
                 row = self.scripts_table.rowCount()
@@ -2209,13 +2218,36 @@ class MainWindow(QMainWindow):
         if self.template_combo.count() > 0:
             self.template_combo.setCurrentIndex(idx)
         self.template_combo.blockSignals(False)
+
+        # Reloading must not throw away the options chosen for the same template
+        same_template = self.template_combo.currentData() == current_selection
+        chosen = self._current_option_values() if same_template else {}
         self._on_template_changed()
+        self._restore_option_values(chosen)
+
+    def _current_option_values(self) -> dict[str, object]:
+        """Returns the values currently entered for the template options."""
+        values: dict[str, object] = {k: cb.isChecked() for k, cb in self.option_checkboxes.items()}
+        values.update({k: combo.currentData() for k, combo in self.option_selects.items()})
+        values.update({k: edit.text() for k, edit in self.option_texts.items()})
+        return values
+
+    def _restore_option_values(self, values: dict[str, object]):
+        """Puts earlier values back into the options that still exist after a reload."""
+        for opt_id, value in values.items():
+            if opt_id in self.option_checkboxes and isinstance(value, bool):
+                self.option_checkboxes[opt_id].setChecked(value)
+            elif opt_id in self.option_selects:
+                idx = self.option_selects[opt_id].findData(value)
+                if idx >= 0:
+                    self.option_selects[opt_id].setCurrentIndex(idx)
+            elif opt_id in self.option_texts and isinstance(value, str):
+                self.option_texts[opt_id].setText(value)
 
     def _reload_templates(self):
         """Reloads all templates from disk and updates the selection."""
         self.template_manager.reload_templates()
         self._populate_templates()
-        self._on_template_changed()
         self._populate_git_hooks()
         self._refresh_agent_configs()
         count = len(self.template_manager.templates)
@@ -2257,7 +2289,6 @@ class MainWindow(QMainWindow):
                 self.settings.setValue("custom_templates_dirs", custom_list)
 
             self._populate_templates()
-            self._on_template_changed()
             QMessageBox.information(
                 self,
                 "Vorlagen-Ordner hinzugefügt",
@@ -2270,7 +2301,6 @@ class MainWindow(QMainWindow):
         self.template_manager = self._create_template_manager()
         self.generator = self.template_manager
         self._populate_templates()
-        self._on_template_changed()
         QMessageBox.information(
             self,
             "Zurückgesetzt",
@@ -2320,7 +2350,15 @@ class MainWindow(QMainWindow):
 
         # Update recommended agent configs for the new template
         self._refresh_agent_configs()
+        self._scripts_supported = self.template_manager.uses_custom_scripts(template_meta)
+        self.scripts_btn.setVisible(self._scripts_supported)
+        self.details_tabs.setTabVisible(self.scripts_tab_index, self._scripts_supported)
         self._refresh_script_preset_buttons()
+        self.script_cmd_input.setPlaceholderText(
+            "Funktion (z.B. src.tools:format_code)"
+            if self._scripts_are_entry_points()
+            else "Befehl (z.B. prettier --write .)"
+        )
         self._load_scripts_settings(template_id)
         self._refresh_missing_tools()
 
@@ -2414,7 +2452,8 @@ class MainWindow(QMainWindow):
         """Fills all fields that belong to the active profile."""
         # Restore last base path
         last_path = self.settings.value("last_path", "")
-        if last_path and Path(last_path).is_dir():
+        if last_path:
+            # Keep an unreachable folder (e.g. a disconnected network drive) instead of replacing it
             self.path_input.setText(last_path)
         else:
             default_path = str(Path.home() / "Documents")
@@ -2562,8 +2601,31 @@ class MainWindow(QMainWindow):
         if cleaned:
             self.settings.setValue("last_path", cleaned)
 
+    def _confirm_close_while_running(self) -> bool:
+        """Asks whether the running generation may be cancelled in order to close the window."""
+        answer = QMessageBox.question(
+            self,
+            "Projekt wird noch angelegt",
+            "Das Projekt ist noch nicht fertig angelegt.\n\n"
+            "Soll das Anlegen abgebrochen und das Programm geschlossen werden?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        return answer == QMessageBox.Yes
+
     def closeEvent(self, event):
         """Saves window geometry and active settings when closing."""
+        if self.worker is not None and self.worker.isRunning():
+            event.ignore()
+            if not self._close_after_generation and self._confirm_close_while_running():
+                # May have finished while the question was open
+                if not self.worker.isRunning():
+                    self.close()
+                    return
+                self._close_after_generation = True
+                self._cancel_generation()
+            return
+
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("windowState", self.saveState())
         self.settings.setValue("fullscreen", self.isFullScreen())
@@ -2856,6 +2918,11 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Fehler: Ungültiger Projektname.", 3000)
             return
 
+        if is_reserved_windows_name(name):
+            self.log_view.append(f"Fehler: „{name}“ ist unter Windows reserviert.")
+            self.statusBar().showMessage("Fehler: Ungültiger Projektname.", 3000)
+            return
+
         target_dir = Path(base_path_str) / name
         if target_dir.exists() and any(target_dir.iterdir()):
             self.log_view.append(f"Fehler: '{target_dir}' existiert bereits und ist nicht leer.")
@@ -2947,13 +3014,24 @@ class MainWindow(QMainWindow):
         self.new_project_action.setEnabled(True)
         self.cancel_btn.setVisible(False)
 
+        if self._close_after_generation:
+            # The user already confirmed closing; the thread only has to return from run()
+            self.worker.wait()
+            self.close()
+            return
+
         if was_cancelled:
             self.statusBar().showMessage("Vorgang abgebrochen.", 4000)
             self.launcher_widget.setVisible(False)
             QMessageBox.information(
                 self,
                 "Vorgang abgebrochen",
-                "Die Initialisierung wurde wie gewünscht abgebrochen."
+                "Das Anlegen wurde abgebrochen. "
+                + (
+                    f"In diesem Ordner liegen noch Dateien:\n{target_dir_str}"
+                    if target_dir_str
+                    else "Der angefangene Projektordner wurde wieder entfernt."
+                ),
             )
         elif ok and problems:
             self._last_target_dir = target_dir_str
@@ -3353,5 +3431,29 @@ class MainWindow(QMainWindow):
         )
 
 
+def _attach_parent_console() -> None:
+    """Connects the windowed EXE to the console it was started from, so that CLI output is visible."""
+    if sys.platform != "win32" or sys.stdout is not None:
+        return
+    if not ctypes.windll.kernel32.AttachConsole(-1):
+        return
+    try:
+        sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+        sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        pass
+
+
+def main(argv: list[str]) -> int:
+    """Entry point of the EXE: opens the window, or runs the CLI if arguments were passed."""
+    if len(argv) < 2 or "--gui" in argv[1:]:
+        return launch_gui(argv[:1])
+
+    from py_project_init.cli import run_cli
+
+    _attach_parent_console()
+    return run_cli(argv[1:])
+
+
 if __name__ == "__main__":
-    sys.exit(launch_gui(sys.argv))
+    sys.exit(main(sys.argv))

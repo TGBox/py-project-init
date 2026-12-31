@@ -291,7 +291,7 @@ class RetrofitDialog(QDialog):
         hooks_layout.addWidget(self.enable_smart_tests_cb)
 
         # Erweiterte Push-Pipeline- & Automatisierungs-Optionen
-        self.advanced_hooks_group = QGroupBox("▼ Erweiterte Push-Pipeline- & Automatisierungs-Optionen")
+        self.advanced_hooks_group = QGroupBox("▼ Erweiterte Push-Pipeline- && Automatisierungs-Optionen")
         adv_hooks_layout = QVBoxLayout(self.advanced_hooks_group)
 
         self.enable_renew_tag_cb = QCheckBox("Tag bei Push immer auf HEAD erneuern & mitpushen (hooks.renewtagonpush)")
@@ -409,7 +409,7 @@ class RetrofitDialog(QDialog):
         layout.addWidget(hooks_group)
 
         # Agent Configs Selection
-        agent_group = QGroupBox("Agent-Konfigurationen nachrüsten (.agents/ & AGENTS.md)")
+        agent_group = QGroupBox("Agent-Konfigurationen nachrüsten (.agents/ && AGENTS.md)")
         agent_layout = QVBoxLayout(agent_group)
         self.enable_agent_cb = QCheckBox("Agenten-Regeln & Skills installieren")
         self.enable_agent_cb.setChecked(True)

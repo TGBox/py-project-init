@@ -1,16 +1,16 @@
 [project]
 name = "{{ project_name }}"
 version = "0.1.0"
-description = "{{ description }}"
+description = "{{ description | strlit }}"
 readme = "README.md"
 requires-python = ">=3.11"
 {% if author %}
 authors = [
-    { name = "{{ author }}"{% if author_email %}, email = "{{ author_email }}"{% endif %} }
+    { name = "{{ author | strlit }}"{% if author_email %}, email = "{{ author_email | strlit }}"{% endif %} }
 ]
 {% endif %}
 {% if license %}
-license = { text = "{{ license }}" }
+license = { text = "{{ license | strlit }}" }
 {% endif %}
 dependencies = []
 

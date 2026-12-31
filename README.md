@@ -45,7 +45,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - **GitLab:** Legt das Projekt per API auf GitLab an – **inklusive README**, damit GitLab den Default-Branch (`main`) selbst erzeugt. So scheitert der erste Push nicht an „A default branch does not yet exist“, auch nicht mit Developer-Rechten.
   - **GitHub:** Legt das Repository per GitHub REST API (Python-Standardbibliothek, keine externen Abhängigkeiten) wahlweise im persönlichen Account oder unter einer Organisation an. Unterstützt `github.com` sowie GitHub Enterprise Server.
   - **Branching & PR/MR-Workflow:** Der initiale Commit wird lokal auf `origin/main` aufgesetzt, auf den Arbeits-Branch (Standard: `develop`) gepusht und per Pull Request (GitHub) bzw. Merge Request (GitLab) in `main` eingebracht. Alternativ direkter Push auf `main`.
-  - **Sicherheit & Token-Verwaltung:** Tokens (GitLab Scope `api`, GitHub Scope `repo`) liegen geschützt im Windows-Anmeldeinformationsspeicher (`keyring`), nie in den Konfigurationsdateien. Für GitHub wird zusätzlich `GITHUB_TOKEN`, `GH_TOKEN` oder die lokale GitHub CLI (`gh auth token`) automatisch erkannt.
+  - **Sicherheit & Token-Verwaltung:** Tokens (GitLab Scope `api`, GitHub Scope `repo`) liegen geschützt im Windows-Anmeldeinformationsspeicher (`keyring`), nie in den Konfigurationsdateien. Für GitHub wird zusätzlich `GITHUB_TOKEN`, `GH_TOKEN` oder die lokale GitHub CLI (`gh auth token`) automatisch erkannt. `GITHUB_TOKEN` und `GH_TOKEN` gelten nur für github.com, für GitHub Enterprise `GH_ENTERPRISE_TOKEN`.
   - **Protokoll-Wahl:** Wähle zwischen HTTPS und SSH (`--github-ssh` bzw. `--gitlab-ssh`).
   - Bereits existierende Repositories mit Commits werden geschützt und nicht überschrieben. Leere Repositories werden wiederverwendet.
 - **Headless CLI-Modus:**
@@ -92,7 +92,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Generiert `.agents/rules/`, `.agents/skills/` sowie eine strukturierte `AGENTS.md` im Projektstamm.
 - **Erweiterte Metadaten & Benutzerdefinierte Skripte:**
   - Autorenangaben (Name, E-Mail), Lizenzauswahl (MIT, Apache-2.0, GPL-3.0, etc.).
-  - Konfigurierbare Skript-Tabelle (z. B. `format = ruff format .`), die direkt in `pyproject.toml` oder `package.json` geschrieben wird.
+  - Konfigurierbare Skript-Tabelle, die direkt in `pyproject.toml` (`format = src.tools:format_code`) oder `package.json` (`format = prettier --write .`) geschrieben wird. Bei Vorlagen, die sie nicht verwenden, ist sie ausgeblendet.
   - Dauerhafte Speicherung über `QSettings`.
 - **Profile „Privat“ und „Arbeit“:**
   - Umschaltbar oben rechts. Jedes Profil hat eigene Angaben für Autor, E-Mail, Zielordner, Lizenz, Branches, Git-Server, Tokens und Hook-Stufe.

@@ -430,13 +430,16 @@ class TestGitHubClient(unittest.TestCase):
         old_ght = os.environ.get("GH_TOKEN")
         try:
             os.environ["GITHUB_TOKEN"] = "gh_from_env_var"
-            token = load_token("https://unique-unconfigured-url.test")
+            token = load_token("https://github.com")
             self.assertEqual(token, "gh_from_env_var")
 
             del os.environ["GITHUB_TOKEN"]
             os.environ["GH_TOKEN"] = "gh_from_gh_token"
-            token = load_token("https://unique-unconfigured-url.test")
+            token = load_token("https://github.com")
             self.assertEqual(token, "gh_from_gh_token")
+
+            # The github.com token must not be offered to any other server
+            self.assertEqual(load_token("https://unique-unconfigured-url.test"), "")
         finally:
             if old_gh is not None:
                 os.environ["GITHUB_TOKEN"] = old_gh

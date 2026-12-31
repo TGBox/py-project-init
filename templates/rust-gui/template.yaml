@@ -43,6 +43,8 @@ file_conditions:
     when: "github_actions"
   - pattern: "Dockerfile"
     when: "docker"
+  - pattern: ".dockerignore"
+    when: "docker"
   - pattern: "docker-compose"
     when: "docker"
 hooks:

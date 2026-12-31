@@ -129,7 +129,7 @@ class TestMainWindow(unittest.TestCase):
         if idx_tui >= 0:
             self.window.template_combo.setCurrentIndex(idx_tui)
             tui_scripts = self.window._get_custom_scripts_dict()
-            self.assertEqual(tui_scripts.get("dev"), "textual run --dev src/app.py")
+            self.assertNotIn("dev", tui_scripts)
 
         idx_web = self.window.template_combo.findData("web-frontend")
         if idx_web >= 0:

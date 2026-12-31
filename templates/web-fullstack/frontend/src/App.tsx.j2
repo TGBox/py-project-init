@@ -25,7 +25,7 @@ export default function App() {
   return (
     <div className="container">
       <h1>{{ project_name }}</h1>
-      <p className="desc">{{ description }}</p>
+      <p className="desc">{{ description | markup }}</p>
 
       <div className="status-badge">
         <span>●</span> Backend: {backendStatus}

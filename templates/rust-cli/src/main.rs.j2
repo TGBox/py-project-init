@@ -1,7 +1,7 @@
 use clap::Parser;
 
 #[derive(Parser, Debug)]
-#[command(name = "{{ project_name }}", version, about = "{{ description }}")]
+#[command(name = "{{ project_name }}", version, about = "{{ description | strlit }}")]
 struct Cli {
     #[arg(short, long, default_value = "World")]
     name: String,

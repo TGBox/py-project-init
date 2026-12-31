@@ -2,12 +2,12 @@
 name = "{{ project_name }}"
 version = "0.1.0"
 edition = "2021"
-description = "{{ description }}"
+description = "{{ description | strlit }}"
 {% if author %}
-authors = ["{{ author }}{% if author_email %} <{{ author_email }}>{% endif %}"]
+authors = ["{{ author | strlit }}{% if author_email %} <{{ author_email | strlit }}>{% endif %}"]
 {% endif %}
 {% if license %}
-license = "{{ license }}"
+license = "{{ license | strlit }}"
 {% endif %}
 
 [dependencies]

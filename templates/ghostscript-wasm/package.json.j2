@@ -43,16 +43,16 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "{{ description or 'Clientseitige PDF- und PostScript-Verarbeitung mit Ghostscript WebAssembly' }}",
+  "description": "{{ (description or 'Clientseitige PDF- und PostScript-Verarbeitung mit Ghostscript WebAssembly') | strlit }}",
 {% if author %}
-  "author": "{{ author }}{% if author_email %} <{{ author_email }}>{% endif %}",
+  "author": "{{ author | strlit }}{% if author_email %} <{{ author_email | strlit }}>{% endif %}",
 {% endif %}
 {% if license %}
-  "license": "{{ license }}",
+  "license": "{{ license | strlit }}",
 {% endif %}
   "scripts": {
 {% for s_name, s_cmd in scripts.items() %}
-    "{{ s_name }}": "{{ s_cmd }}"{{ "," if not loop.last else "" }}
+    "{{ s_name | strlit }}": "{{ s_cmd | strlit }}"{{ "," if not loop.last else "" }}
 {% endfor %}
   },
   "dependencies": {
