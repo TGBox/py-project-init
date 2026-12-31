@@ -1859,10 +1859,11 @@ class TestTemplateManager(unittest.TestCase):
             dotnet_preview["src/IconDotnet.csproj"]["content"],
         )
 
-        # 4. rust-gui: build.rs included only when icon is set
+        # 4. rust-gui: build.rs & winresource always included; set_icon only when icon is set
         rust_no_icon = self.manager.preview("rust-gui", {"project_name": "NoIconRust", "project_slug": "no_icon_rust", "framework": "egui"})
-        self.assertNotIn("build.rs", rust_no_icon)
-        self.assertNotIn("winresource", rust_no_icon["Cargo.toml"]["content"])
+        self.assertIn("build.rs", rust_no_icon)
+        self.assertIn("winresource", rust_no_icon["Cargo.toml"]["content"])
+        self.assertNotIn("set_icon(", rust_no_icon["build.rs"]["content"])
 
         rust_with_icon = self.manager.preview(
             "rust-gui",
@@ -1870,7 +1871,7 @@ class TestTemplateManager(unittest.TestCase):
         )
         self.assertIn("build.rs", rust_with_icon)
         self.assertIn("winresource", rust_with_icon["Cargo.toml"]["content"])
-        self.assertIn("assets/IconRust.ico", rust_with_icon["build.rs"]["content"])
+        self.assertIn('set_icon("assets/IconRust.ico")', rust_with_icon["build.rs"]["content"])
 
         # 5. godot-game: SVG keeps icon.svg, ICO switches to PNG path
         godot_svg = self.manager.preview("godot-game", {"project_name": "GodotSvg", "project_slug": "godot_svg", "app_icon_path": str(icon_svg)})

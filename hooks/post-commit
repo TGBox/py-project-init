@@ -146,6 +146,34 @@ except Exception:
     pass
 EOF
 )
+elif [ -f "winres/winres.json" ]; then
+  CURRENT_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import json, re
+try:
+    with open('winres/winres.json', 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    ver = data.get('RT_VERSION', {}).get('#1', {}).get('0000', {}).get('info', {}).get('0409', {}).get('ProductVersion', '')
+    m = re.search(r'(\d+\.\d+\.\d+)', str(ver))
+    if m:
+        print(m.group(1))
+except Exception:
+    pass
+EOF
+)
+elif compgen -G "src/*.csproj" >/dev/null 2>&1 || compgen -G "*.csproj" >/dev/null 2>&1; then
+  CURRENT_VERSION=$("$PYTHON_BIN" - << 'EOF'
+import glob, re
+try:
+    for cf in sorted(glob.glob('src/*.csproj') + glob.glob('*.csproj')):
+        with open(cf, 'r', encoding='utf-8') as f:
+            m = re.search(r'<Version>(\d+\.\d+\.\d+)</Version>', f.read())
+            if m:
+                print(m.group(1))
+                break
+except Exception:
+    pass
+EOF
+)
 fi
 
 if [ -z "$CURRENT_VERSION" ]; then
@@ -625,6 +653,90 @@ if m:
   fi
 
   # ---------------------------------------------------------------------------
+  # Go-Projekt (winres/winres.json)
+  # ---------------------------------------------------------------------------
+  if [ -f "winres/winres.json" ]; then
+    "$PYTHON_BIN" -c "
+import json, re
+
+part = '$BUMP'
+file = 'winres/winres.json'
+
+with open(file, 'r', encoding='utf-8') as f:
+    data = json.load(f)
+
+rt_ver = data.get('RT_VERSION', {}).get('#1', {}).get('0000', {})
+info = rt_ver.get('info', {}).get('0409', {})
+fixed = rt_ver.get('fixed', {})
+curr = str(info.get('ProductVersion') or fixed.get('product_version') or '')
+m = re.search(r'(\d+)\.(\d+)\.(\d+)', curr)
+if m:
+    major, minor, patch = map(int, m.groups())
+    if part == 'major':
+        major += 1
+        minor = 0
+        patch = 0
+    elif part == 'minor':
+        minor += 1
+        patch = 0
+    elif part == 'patch':
+        patch += 1
+    new_ver = f'{major}.{minor}.{patch}'
+    four_part = f'{new_ver}.0'
+    fixed['file_version'] = four_part
+    fixed['product_version'] = four_part
+    info['FileVersion'] = four_part
+    info['ProductVersion'] = new_ver
+    with open(file, 'w', encoding='utf-8') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+    print(f'winres/winres.json: {m.group(1)}.{m.group(2)}.{m.group(3)} -> {new_ver}')
+"
+    git add winres/winres.json
+  fi
+
+  # ---------------------------------------------------------------------------
+  # .NET-Projekt (src/*.csproj / *.csproj)
+  # ---------------------------------------------------------------------------
+  if compgen -G "src/*.csproj" >/dev/null 2>&1 || compgen -G "*.csproj" >/dev/null 2>&1; then
+    CSPROJ_FILE=$("$PYTHON_BIN" -c "
+import glob, re
+
+part = '$BUMP'
+candidates = sorted(glob.glob('src/*.csproj') + glob.glob('*.csproj'))
+for file in candidates:
+    with open(file, 'r', encoding='utf-8') as f:
+        content = f.read()
+    m = re.search(r'(<Version>)(\d+)\.(\d+)\.(\d+)(</Version>)', content)
+    if m:
+        major, minor, patch = int(m.group(2)), int(m.group(3)), int(m.group(4))
+        if part == 'major':
+            major += 1
+            minor = 0
+            patch = 0
+        elif part == 'minor':
+            minor += 1
+            patch = 0
+        elif part == 'patch':
+            patch += 1
+        new_ver = f'{major}.{minor}.{patch}'
+        four_part = f'{new_ver}.0'
+        content = re.sub(r'(<Version>)\d+\.\d+\.\d+(</Version>)', rf'\g<1>{new_ver}\g<2>', content, count=1)
+        if re.search(r'<AssemblyVersion>[^<]+</AssemblyVersion>', content):
+            content = re.sub(r'(<AssemblyVersion>)[^<]+(</AssemblyVersion>)', rf'\g<1>{four_part}\g<2>', content, count=1)
+        if re.search(r'<FileVersion>[^<]+</FileVersion>', content):
+            content = re.sub(r'(<FileVersion>)[^<]+(</FileVersion>)', rf'\g<1>{four_part}\g<2>', content, count=1)
+        with open(file, 'w', encoding='utf-8') as f:
+            f.write(content)
+        print(file)
+        break
+" 2>/dev/null)
+    if [ -n "$CSPROJ_FILE" ] && [ -f "$CSPROJ_FILE" ]; then
+      git add "$CSPROJ_FILE"
+    fi
+  fi
+
+  # ---------------------------------------------------------------------------
   # README.md Version-Badge (Shields.io) synchronisieren
   # ---------------------------------------------------------------------------
   README_TARGET_VERSION="$NEW_VERSION"
@@ -714,7 +826,9 @@ for line in raw.splitlines():
         curr["files"].append(line.strip())
 
 def get_version_at_commit(commit_hash):
-    for fname in ("pyproject.toml", "package.json", "Cargo.toml", "project.godot", "CMakeLists.txt", "app/build.gradle.kts", "app/build.gradle"):
+    import glob
+    csproj_files = sorted(glob.glob("src/*.csproj") + glob.glob("*.csproj"))
+    for fname in ("pyproject.toml", "package.json", "Cargo.toml", "project.godot", "CMakeLists.txt", "app/build.gradle.kts", "app/build.gradle", "winres/winres.json", *csproj_files):
         try:
             content = subprocess.check_output(
                 ["git", "show", f"{commit_hash}:{fname}"],
@@ -741,12 +855,24 @@ def get_version_at_commit(commit_hash):
                 m = re.search(r'versionName\s*=?\s*["\'](\d+\.\d+\.\d+)["\']', content)
                 if m:
                     return m.group(1)
+            elif fname == "winres/winres.json":
+                data = json.loads(content)
+                ver = data.get("RT_VERSION", {}).get("#1", {}).get("0000", {}).get("info", {}).get("0409", {}).get("ProductVersion", "")
+                m = re.search(r'(\d+\.\d+\.\d+)', str(ver))
+                if m:
+                    return m.group(1)
+            elif fname.endswith(".csproj"):
+                m = re.search(r'<Version>(\d+\.\d+\.\d+)</Version>', content)
+                if m:
+                    return m.group(1)
         except Exception:
             pass
     return None
 
 def get_current_working_version():
-    for fname in ("pyproject.toml", "package.json", "Cargo.toml", "project.godot", "CMakeLists.txt", "app/build.gradle.kts", "app/build.gradle"):
+    import glob
+    csproj_files = sorted(glob.glob("src/*.csproj") + glob.glob("*.csproj"))
+    for fname in ("pyproject.toml", "package.json", "Cargo.toml", "project.godot", "CMakeLists.txt", "app/build.gradle.kts", "app/build.gradle", "winres/winres.json", *csproj_files):
         try:
             if fname in ("pyproject.toml", "Cargo.toml") and os.path.isfile(fname):
                 with open(fname, "r", encoding="utf-8") as f:
@@ -773,6 +899,18 @@ def get_current_working_version():
                     m = re.search(r'versionName\s*=?\s*["\'](\d+\.\d+\.\d+)["\']', f.read())
                     if m:
                         return m.group(1)
+            elif fname == "winres/winres.json" and os.path.isfile(fname):
+                with open(fname, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    ver = data.get("RT_VERSION", {}).get("#1", {}).get("0000", {}).get("info", {}).get("0409", {}).get("ProductVersion", "")
+                    m = re.search(r'(\d+\.\d+\.\d+)', str(ver))
+                    if m:
+                        return m.group(1)
+            elif fname.endswith(".csproj") and os.path.isfile(fname):
+                with open(fname, "r", encoding="utf-8") as f:
+                    m = re.search(r'<Version>(\d+\.\d+\.\d+)</Version>', f.read())
+                    if m:
+                        return m.group(1)
         except Exception:
             pass
     return None
@@ -785,7 +923,7 @@ working_ver = get_current_working_version()
 
 for i, c in enumerate(commits):
     is_latest = (i == len(commits) - 1)
-    touched = any(f in ("pyproject.toml", "package.json", "Cargo.toml", "project.godot", "CMakeLists.txt", "app/build.gradle.kts", "app/build.gradle") for f in c["files"])
+    touched = any(f in ("pyproject.toml", "package.json", "Cargo.toml", "project.godot", "CMakeLists.txt", "app/build.gradle.kts", "app/build.gradle", "winres/winres.json") or f.endswith(".csproj") for f in c["files"])
     
     if is_latest and working_ver:
         # Neueste Version aus Arbeitskopie übernehmen (falls soeben gebumpt oder vorhanden)

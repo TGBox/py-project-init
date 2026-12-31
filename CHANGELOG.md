@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v5.2.0
+
+- 2026-12-31 (0b4644a): fix: ensure that the generated build artifact of the project will get created with appropriate file details so that author, licence, version, etc. are correctly preconfigured
+
 ## SemVer v5.1.0
 
-- 2026-12-31 (f17b6f6): feat: add option to create the readme with automatically updated badges to reflect semver and licences - turned on by default, can be disabled
+- 2026-12-31 (1f9fb8e): Merge pull request #29 from TGBox/readme-badges
+- 2026-12-31 (6abb9e7): feat: add option to create the readme with automatically updated badges to reflect semver and licences - turned on by default, can be disabled
 
 ## SemVer v5.0.0
 

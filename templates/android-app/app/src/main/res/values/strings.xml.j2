@@ -1,5 +1,6 @@
 <resources>
-    <string name="app_name">{{ project_name }}</string>
+    <string name="app_name">{{ project_name | e }}</string>
+    <string name="app_description">{{ (description or project_name) | e }}</string>
     <string name="home_title">Übersicht</string>
     <string name="explore_title">Entdecken</string>
     <string name="settings_title">Einstellungen</string>

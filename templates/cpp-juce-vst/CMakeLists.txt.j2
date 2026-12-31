@@ -40,9 +40,13 @@ endif()
 set(PLUGIN_FORMATS VST3 Standalone)
 {% endif %}
 
-# Note: Customize PLUGIN_MANUFACTURER_CODE and PLUGIN_CODE before releasing publicly.
+# Note: Customize PLUGIN_MANUFACTURER_CODE and PLUGIN_CODE before releasing publicly if needed.
 juce_add_plugin(${PROJECT_NAME}
-    COMPANY_NAME "{{ author or 'YourCompany' }}"
+    COMPANY_NAME "{{ (author or 'YourCompany') | replace('\\', '\\\\') | replace('"', '\\"') }}"
+    COMPANY_COPYRIGHT "{{ copyright_notice | replace('\\', '\\\\') | replace('"', '\\"') }}"
+{% if author_email %}
+    COMPANY_EMAIL "{{ author_email | replace('\\', '\\\\') | replace('"', '\\"') }}"
+{% endif %}
     BUNDLE_ID "com.{{ (author or 'example') | lower | replace(' ', '') }}.{{ project_slug }}"
     IS_SYNTH {% if ptype == 'synth' %}TRUE{% else %}FALSE{% endif %}
     NEEDS_MIDI_INPUT {% if ptype in ['synth', 'midi_fx'] %}TRUE{% else %}FALSE{% endif %}
@@ -50,10 +54,11 @@ juce_add_plugin(${PROJECT_NAME}
     IS_MIDI_EFFECT {% if ptype == 'midi_fx' %}TRUE{% else %}FALSE{% endif %}
     EDITOR_WANTS_KEYBOARD_FOCUS {% if ptype == 'synth' %}TRUE{% else %}FALSE{% endif %}
     COPY_PLUGIN_AFTER_BUILD ${COPY_PLUGIN_AFTER_BUILD}
-    PLUGIN_MANUFACTURER_CODE "Manu"
-    PLUGIN_CODE "Vst1"
+    PLUGIN_MANUFACTURER_CODE "{{ juce_manufacturer_code }}"
+    PLUGIN_CODE "{{ juce_plugin_code }}"
     FORMATS ${PLUGIN_FORMATS}
-    PRODUCT_NAME "{{ project_name }}"
+    PRODUCT_NAME "{{ project_name | replace('\\', '\\\\') | replace('"', '\\"') }}"
+    DESCRIPTION "{{ (description or project_name) | replace('\\', '\\\\') | replace('"', '\\"') }}"
 {% if has_app_icon %}
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/{{ app_icon_png }}"
 {% endif %}

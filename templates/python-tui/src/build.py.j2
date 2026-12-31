@@ -1,0 +1,171 @@
+from datetime import datetime
+from pathlib import Path
+import re
+import sys
+import tempfile
+import tomllib
+
+import PyInstaller.__main__
+
+DEFAULT_NAME = {{ project_name | tojson }}
+DEFAULT_SLUG = {{ project_slug | tojson }}
+DEFAULT_DESCRIPTION = {{ (description or project_name) | tojson }}
+DEFAULT_AUTHOR = {{ (author or "") | tojson }}
+DEFAULT_EMAIL = {{ (author_email or "") | tojson }}
+DEFAULT_LICENSE = {{ (license or "") | tojson }}
+
+
+def _parse_version_tuple(version: str) -> tuple[int, int, int, int]:
+    """Parses a version string into a 4-integer tuple for Windows PE metadata."""
+    nums = [int(n) for n in re.findall(r"\d+", version or "")[:4]]
+    while len(nums) < 4:
+        nums.append(0)
+    return (nums[0], nums[1], nums[2], nums[3])
+
+
+def _load_project_metadata(pyproject_path: Path = Path("pyproject.toml")) -> dict[str, str]:
+    """Loads project metadata from pyproject.toml with safe rendered defaults."""
+    meta = {
+        "name": DEFAULT_NAME,
+        "slug": DEFAULT_SLUG,
+        "version": "0.1.0",
+        "description": DEFAULT_DESCRIPTION,
+        "author": DEFAULT_AUTHOR,
+        "author_email": DEFAULT_EMAIL,
+        "license": DEFAULT_LICENSE,
+    }
+    if not pyproject_path.is_file():
+        return meta
+
+    with pyproject_path.open("rb") as fp:
+        project = (tomllib.load(fp)).get("project", {}) or {}
+
+    if project.get("name"):
+        meta["name"] = str(project["name"]).strip()
+    if project.get("version"):
+        meta["version"] = str(project["version"]).strip()
+    if project.get("description"):
+        meta["description"] = str(project["description"]).strip()
+
+    authors = project.get("authors") or []
+    if authors and isinstance(authors[0], dict):
+        if authors[0].get("name"):
+            meta["author"] = str(authors[0]["name"]).strip()
+        if authors[0].get("email"):
+            meta["author_email"] = str(authors[0]["email"]).strip()
+    elif authors and isinstance(authors[0], str):
+        meta["author"] = authors[0].strip()
+
+    license_raw = project.get("license")
+    if isinstance(license_raw, dict):
+        lic_val = str(license_raw.get("text") or license_raw.get("file") or "").strip()
+        if lic_val:
+            meta["license"] = lic_val
+    elif isinstance(license_raw, str) and license_raw.strip():
+        meta["license"] = license_raw.strip()
+
+    return meta
+
+
+def _render_version_info(meta: dict[str, str], exe_name: str) -> str:
+    """Renders a PyInstaller VSVersionInfo text file payload."""
+    vers_tuple = _parse_version_tuple(meta["version"])
+    file_version = ".".join(str(n) for n in vers_tuple)
+    year = datetime.now().year
+    holder = meta["author"] or meta["name"]
+    legal_copyright = (
+        f"© {year} {holder} ({meta['license']})"
+        if meta["license"]
+        else f"© {year} {holder}"
+    )
+    comments = " – ".join(p for p in (meta["license"], meta["author_email"]) if p)
+
+    rows = [
+        ("CompanyName", holder),
+        ("FileDescription", meta["description"] or meta["name"]),
+        ("FileVersion", file_version),
+        ("InternalName", meta["slug"]),
+        ("LegalCopyright", legal_copyright),
+        ("OriginalFilename", exe_name),
+        ("ProductName", meta["name"]),
+        ("ProductVersion", meta["version"]),
+    ]
+    if comments:
+        rows.append(("Comments", comments))
+
+    structs = ",\n          ".join(f"StringStruct({k!r}, {v!r})" for k, v in rows)
+    return (
+        "# UTF-8\n"
+        "VSVersionInfo(\n"
+        "  ffi=FixedFileInfo(\n"
+        f"    filevers={vers_tuple!r},\n"
+        f"    prodvers={vers_tuple!r},\n"
+        "    mask=0x3F,\n"
+        "    flags=0x0,\n"
+        "    OS=0x40004,\n"
+        "    fileType=0x1,\n"
+        "    subtype=0x0,\n"
+        "    date=(0, 0),\n"
+        "  ),\n"
+        "  kids=[\n"
+        "    StringFileInfo([\n"
+        "      StringTable(\n"
+        "        '040904B0',\n"
+        "        [\n"
+        f"          {structs}\n"
+        "        ],\n"
+        "      )\n"
+        "    ]),\n"
+        "    VarFileInfo([VarStruct('Translation', [1033, 1200])]),\n"
+        "  ],\n"
+        ")\n"
+    )
+
+
+def main() -> None:
+    if len(sys.argv) > 1:
+        args = list(sys.argv[1:])
+    else:
+        args = [
+            "--noconfirm",
+            "--onedir",
+            "--console",
+        ]
+{% if has_app_icon %}
+        icon_path = Path("{{ app_icon_ico }}")
+        if icon_path.is_file():
+            args.extend(["--icon", str(icon_path)])
+{% endif %}
+        args.extend(["src/main.py", "--name", DEFAULT_NAME])
+
+    version_file: Path | None = None
+    uses_spec = any(arg.lower().endswith(".spec") for arg in args)
+    has_version_flag = any(
+        arg == "--version-file" or arg.startswith("--version-file=") for arg in args
+    )
+    if sys.platform == "win32" and not uses_spec and not has_version_flag:
+        meta = _load_project_metadata()
+        exe_name = f"{meta['name']}.exe"
+        version_text = _render_version_info(meta, exe_name)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix="_version_info.txt",
+            delete=False,
+        ) as tmp:
+            tmp.write(version_text)
+            version_file = Path(tmp.name)
+        args.extend(["--version-file", str(version_file)])
+
+    try:
+        PyInstaller.__main__.run(args)
+    finally:
+        if version_file is not None:
+            try:
+                version_file.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    main()

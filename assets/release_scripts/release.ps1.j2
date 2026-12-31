@@ -58,6 +58,11 @@ $ProjectName = '{{ project_name | replace("'", "''") }}'
 $ProjectSlug = '{{ project_slug | replace("'", "''") }}'
 $TemplateId = '{{ template_id | replace("'", "''") }}'
 $DefaultBranch = '{{ default_branch | replace("'", "''") }}'
+$ProjectDescription = '{{ (description or project_name) | replace("'", "''") }}'
+$ProjectAuthor = '{{ (author or "") | replace("'", "''") }}'
+$ProjectAuthorEmail = '{{ (author_email or "") | replace("'", "''") }}'
+$ProjectLicense = '{{ (license or "") | replace("'", "''") }}'
+$ProjectCopyright = '{{ (copyright_notice or "") | replace("'", "''") }}'
 $BuildKind = '{{ build_kind | replace("'", "''") }}'
 $VersionSource = '{{ version_source | replace("'", "''") }}'
 $HasAppIcon = ${{ 'true' if has_app_icon else 'false' }}
@@ -94,6 +99,266 @@ function Write-Utf8NoBom {
     )
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
+}
+
+function ConvertTo-FourPartVersion {
+    param([string]$Ver)
+    $clean = if ($null -ne $Ver) { $Ver.Trim() -replace '^v', '' } else { "" }
+    $nums = @([regex]::Matches($clean, '\d+') | ForEach-Object { [int]$_.Value })
+    $padded = New-Object System.Collections.Generic.List[int]
+    for ($i = 0; $i -lt 4; $i++) {
+        if ($i -lt $nums.Count) {
+            $padded.Add($nums[$i])
+        } else {
+            $padded.Add(0)
+        }
+    }
+    return ($padded -join '.')
+}
+
+function ConvertTo-PythonStringLiteral {
+    param([string]$Value)
+    $safe = if ($null -eq $Value) { "" } else { $Value }
+    $safe = $safe.Replace('\', '\\').Replace("'", "\'").Replace("`r", '\r').Replace("`n", '\n')
+    return "'$safe'"
+}
+
+function New-PyInstallerVersionFile {
+    param(
+        [string]$RepoRoot,
+        [string]$Version
+    )
+    $metaName = $ProjectName
+    $metaSlug = $ProjectSlug
+    $metaVer = if (-not [string]::IsNullOrWhiteSpace($Version)) { $Version.Trim() -replace '^v', '' } else { "0.1.0" }
+    $metaDesc = $ProjectDescription
+    $metaAuthor = $ProjectAuthor
+    $metaEmail = $ProjectAuthorEmail
+    $metaLicense = $ProjectLicense
+
+    $pyprojectPath = Join-Path $RepoRoot "pyproject.toml"
+    if (Test-Path -LiteralPath $pyprojectPath) {
+        $toml = [System.IO.File]::ReadAllText($pyprojectPath, [System.Text.Encoding]::UTF8)
+        $mVer = [regex]::Match($toml, '(?m)^version\s*=\s*["'']([^"'']+)["'']')
+        if ($mVer.Success) { $metaVer = $mVer.Groups[1].Value.Trim() }
+        $mDesc = [regex]::Match($toml, '(?m)^description\s*=\s*["'']([^"'']*)["'']')
+        if ($mDesc.Success -and -not [string]::IsNullOrWhiteSpace($mDesc.Groups[1].Value)) { $metaDesc = $mDesc.Groups[1].Value.Trim() }
+        $mName = [regex]::Match($toml, '(?m)^name\s*=\s*["'']([^"'']+)["'']')
+        if ($mName.Success -and -not [string]::IsNullOrWhiteSpace($mName.Groups[1].Value)) { $metaName = $mName.Groups[1].Value.Trim() }
+        $mAuthor = [regex]::Match($toml, '(?m)name\s*=\s*["'']([^"'']+)["'']')
+        if ($mAuthor.Success -and $toml -match '(?m)^authors\s*=') {
+            $authorsSection = [regex]::Match($toml, '(?ms)^authors\s*=\s*\[(.*?)\]')
+            if ($authorsSection.Success) {
+                $aName = [regex]::Match($authorsSection.Groups[1].Value, 'name\s*=\s*["'']([^"'']+)["'']')
+                if ($aName.Success) { $metaAuthor = $aName.Groups[1].Value.Trim() }
+                $aMail = [regex]::Match($authorsSection.Groups[1].Value, 'email\s*=\s*["'']([^"'']+)["'']')
+                if ($aMail.Success) { $metaEmail = $aMail.Groups[1].Value.Trim() }
+            }
+        }
+        $mLicDict = [regex]::Match($toml, '(?m)^license\s*=\s*\{\s*(?:text|file)\s*=\s*["'']([^"'']+)["'']')
+        $mLicStr = [regex]::Match($toml, '(?m)^license\s*=\s*["'']([^"'']+)["'']')
+        if ($mLicDict.Success) {
+            $metaLicense = $mLicDict.Groups[1].Value.Trim()
+        } elseif ($mLicStr.Success) {
+            $metaLicense = $mLicStr.Groups[1].Value.Trim()
+        }
+    }
+
+    $fourPart = ConvertTo-FourPartVersion -Ver $metaVer
+    $verParts = $fourPart.Split('.')
+    $versTuple = "($($verParts[0]), $($verParts[1]), $($verParts[2]), $($verParts[3]))"
+    $year = (Get-Date).Year
+    $holder = if (-not [string]::IsNullOrWhiteSpace($metaAuthor)) { $metaAuthor } else { $metaName }
+    $legalCopyright = if (-not [string]::IsNullOrWhiteSpace($metaLicense)) {
+        [char]0x00A9 + " $year $holder ($metaLicense)"
+    } else {
+        [char]0x00A9 + " $year $holder"
+    }
+    $commentParts = New-Object System.Collections.Generic.List[string]
+    if (-not [string]::IsNullOrWhiteSpace($metaLicense)) { $commentParts.Add($metaLicense) }
+    if (-not [string]::IsNullOrWhiteSpace($metaEmail)) { $commentParts.Add($metaEmail) }
+    $comments = $commentParts -join (" " + [char]0x2013 + " ")
+
+    $entries = New-Object System.Collections.Generic.List[string]
+    $entries.Add("          StringStruct('CompanyName', $(ConvertTo-PythonStringLiteral $holder))")
+    $entries.Add("          StringStruct('FileDescription', $(ConvertTo-PythonStringLiteral $(if ($metaDesc) { $metaDesc } else { $metaName })))")
+    $entries.Add("          StringStruct('FileVersion', $(ConvertTo-PythonStringLiteral $fourPart))")
+    $entries.Add("          StringStruct('InternalName', $(ConvertTo-PythonStringLiteral $metaSlug))")
+    $entries.Add("          StringStruct('LegalCopyright', $(ConvertTo-PythonStringLiteral $legalCopyright))")
+    $entries.Add("          StringStruct('OriginalFilename', $(ConvertTo-PythonStringLiteral "$metaName.exe"))")
+    $entries.Add("          StringStruct('ProductName', $(ConvertTo-PythonStringLiteral $metaName))")
+    $entries.Add("          StringStruct('ProductVersion', $(ConvertTo-PythonStringLiteral $metaVer))")
+    if (-not [string]::IsNullOrWhiteSpace($comments)) {
+        $entries.Add("          StringStruct('Comments', $(ConvertTo-PythonStringLiteral $comments))")
+    }
+
+    $entriesText = $entries -join ",`n"
+    $content = @"
+# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=$versTuple,
+    prodvers=$versTuple,
+    mask=0x3F,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0),
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [
+$entriesText
+        ],
+      )
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])]),
+  ],
+)
+"@
+    $tmpPath = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "pyinstaller_ver_$([Guid]::NewGuid().ToString('N')).txt")
+    Write-Utf8NoBom -Path $tmpPath -Content $content
+    return $tmpPath
+}
+
+function Sync-GoWinResFile {
+    param(
+        [string]$RepoRoot,
+        [string]$Version
+    )
+    $winresPath = Join-Path $RepoRoot "winres\winres.json"
+    if (-not (Test-Path -LiteralPath $winresPath)) {
+        return $null
+    }
+    $cleanVer = $Version.Trim() -replace '^v', ''
+    $fourPart = ConvertTo-FourPartVersion -Ver $cleanVer
+    $content = [System.IO.File]::ReadAllText($winresPath, [System.Text.Encoding]::UTF8)
+    $updated = $content
+    $updated = [regex]::Replace($updated, '("file_version"\s*:\s*")[^"]*(")', "`${1}$fourPart`${2}")
+    $updated = [regex]::Replace($updated, '("product_version"\s*:\s*")[^"]*(")', "`${1}$fourPart`${2}")
+    $updated = [regex]::Replace($updated, '("FileVersion"\s*:\s*")[^"]*(")', "`${1}$fourPart`${2}")
+    $updated = [regex]::Replace($updated, '("ProductVersion"\s*:\s*")[^"]*(")', "`${1}$cleanVer`${2}")
+    if ($updated -ne $content) {
+        Write-Utf8NoBom -Path $winresPath -Content $updated
+    }
+    return $winresPath
+}
+
+function Sync-GodotExportPresets {
+    param(
+        [string]$PresetsPath,
+        [string]$Version
+    )
+    if (-not (Test-Path -LiteralPath $PresetsPath)) {
+        return $false
+    }
+    $cleanVer = $Version.Trim() -replace '^v', ''
+    $fourPart = ConvertTo-FourPartVersion -Ver $cleanVer
+    $holder = if (-not [string]::IsNullOrWhiteSpace($ProjectAuthor)) { $ProjectAuthor } else { $ProjectName }
+    $copyrightText = if (-not [string]::IsNullOrWhiteSpace($ProjectCopyright)) {
+        $ProjectCopyright
+    } elseif (-not [string]::IsNullOrWhiteSpace($ProjectLicense)) {
+        [char]0x00A9 + " $((Get-Date).Year) $holder ($ProjectLicense)"
+    } else {
+        [char]0x00A9 + " $((Get-Date).Year) $holder"
+    }
+    $escapeCfg = {
+        param([string]$v)
+        if ($null -eq $v) { return "" }
+        return $v.Replace('\', '\\').Replace('"', '\"')
+    }
+
+    $raw = [System.IO.File]::ReadAllText($PresetsPath, [System.Text.Encoding]::UTF8)
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($ln in ($raw -split "`r?`n")) {
+        $lines.Add($ln)
+    }
+
+    # Find preset index for Windows Desktop
+    $presetIdx = $null
+    $currentIdx = $null
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $t = $lines[$i].Trim()
+        if ($t -match '^\[preset\.(\d+)\]$') {
+            $currentIdx = $Matches[1]
+        } elseif ($null -ne $currentIdx -and $t -match '^platform="Windows Desktop"$') {
+            $presetIdx = $currentIdx
+            break
+        } elseif ($t -match '^\[') {
+            $currentIdx = $null
+        }
+    }
+    if ($null -eq $presetIdx) {
+        return $false
+    }
+
+    $optionsHeader = "[preset.$presetIdx.options]"
+    $optStart = -1
+    $optEnd = $lines.Count
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $t = $lines[$i].Trim()
+        if ($t -eq $optionsHeader) {
+            $optStart = $i
+        } elseif ($optStart -ge 0 -and $i -gt $optStart -and $t -match '^\[') {
+            $optEnd = $i
+            break
+        }
+    }
+
+    $updates = New-Object System.Collections.Specialized.OrderedDictionary
+    $updates["application/modify_resources"] = "true"
+    $updates["application/file_version"] = "`"$fourPart`""
+    $updates["application/product_version"] = "`"$cleanVer`""
+    $updates["application/company_name"] = "`"$(& $escapeCfg $holder)`""
+    $updates["application/product_name"] = "`"$(& $escapeCfg $ProjectName)`""
+    $updates["application/file_description"] = "`"$(& $escapeCfg $ProjectDescription)`""
+    $updates["application/copyright"] = "`"$(& $escapeCfg $copyrightText)`""
+
+    if ($optStart -lt 0) {
+        $lines.Add("")
+        $lines.Add($optionsHeader)
+        $lines.Add("")
+        foreach ($key in $updates.Keys) {
+            $lines.Add("$key=$($updates[$key])")
+        }
+        if ($HasAppIcon -and -not [string]::IsNullOrWhiteSpace($AppIconIco)) {
+            $lines.Add("application/icon=`"res://$(& $escapeCfg $AppIconIco)`"")
+        }
+    } else {
+        $foundKeys = @{}
+        $hasIconKey = $false
+        for ($i = $optStart + 1; $i -lt $optEnd; $i++) {
+            $line = $lines[$i]
+            foreach ($key in @($updates.Keys)) {
+                if ($line -match ("^" + [regex]::Escape($key) + "=")) {
+                    $lines[$i] = "$key=$($updates[$key])"
+                    $foundKeys[$key] = $true
+                }
+            }
+            if ($line -match '^application/icon=') {
+                $hasIconKey = $true
+            }
+        }
+        $insertPos = $optEnd
+        while ($insertPos -gt ($optStart + 1) -and [string]::IsNullOrWhiteSpace($lines[$insertPos - 1])) {
+            $insertPos--
+        }
+        foreach ($key in @($updates.Keys)) {
+            if (-not $foundKeys.ContainsKey($key)) {
+                $lines.Insert($insertPos, "$key=$($updates[$key])")
+                $insertPos++
+            }
+        }
+        if (-not $hasIconKey -and $HasAppIcon -and -not [string]::IsNullOrWhiteSpace($AppIconIco)) {
+            $lines.Insert($insertPos, "application/icon=`"res://$(& $escapeCfg $AppIconIco)`"")
+        }
+    }
+
+    Write-Utf8NoBom -Path $PresetsPath -Content ($lines -join "`n")
+    return $true
 }
 
 function Test-CommandExists {
@@ -256,6 +521,36 @@ function Get-ProjectVersionInfo {
                 }
             }
         }
+        "go_winres" {
+            $path = Join-Path $RepoRoot "winres\winres.json"
+            if (Test-Path -LiteralPath $path) {
+                $content = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+                $match = [regex]::Match($content, '"ProductVersion"\s*:\s*"(\d+\.\d+\.\d+)"')
+                if (-not $match.Success) {
+                    $match = [regex]::Match($content, '"file_version"\s*:\s*"(\d+\.\d+\.\d+)')
+                }
+                if ($match.Success) {
+                    return @{ Version = $match.Groups[1].Value; Source = "go_winres"; File = $path }
+                }
+                return @{ Version = ""; Source = "go_winres"; File = $path }
+            }
+        }
+        "android_gradle" {
+            $candidates = @(
+                (Join-Path $RepoRoot "app\build.gradle.kts"),
+                (Join-Path $RepoRoot "app\build.gradle")
+            )
+            foreach ($path in $candidates) {
+                if (Test-Path -LiteralPath $path) {
+                    $content = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+                    $match = [regex]::Match($content, 'versionName\s*=?\s*["''](\d+\.\d+\.\d+)["'']')
+                    if ($match.Success) {
+                        return @{ Version = $match.Groups[1].Value; Source = "android_gradle"; File = $path }
+                    }
+                    return @{ Version = ""; Source = "android_gradle"; File = $path }
+                }
+            }
+        }
     }
 
     # Fallback: VERSION file
@@ -317,10 +612,38 @@ function Set-ProjectVersionFile {
             )
         }
         "csproj" {
-            if ($content -match '<Version>\d+\.\d+\.\d+</Version>') {
-                $updated = [regex]::Replace($content, '(<Version>)\d+\.\d+\.\d+(</Version>)', "`${1}$NewVersion`${2}", 1)
-            } elseif ($content -match '</PropertyGroup>') {
-                $updated = [regex]::Replace($content, '(\s*</PropertyGroup>)', "`r`n    <Version>$NewVersion</Version>`$1", 1)
+            $fourPart = ConvertTo-FourPartVersion -Ver $NewVersion
+            if ($updated -match '<Version>\d+\.\d+\.\d+</Version>') {
+                $updated = [regex]::Replace($updated, '(<Version>)\d+\.\d+\.\d+(</Version>)', "`${1}$NewVersion`${2}", 1)
+            } elseif ($updated -match '</PropertyGroup>') {
+                $updated = [regex]::Replace($updated, '(\s*</PropertyGroup>)', "`r`n    <Version>$NewVersion</Version>`$1", 1)
+            }
+            if ($updated -match '<AssemblyVersion>[^<]+</AssemblyVersion>') {
+                $updated = [regex]::Replace($updated, '(<AssemblyVersion>)[^<]+(</AssemblyVersion>)', "`${1}$fourPart`${2}", 1)
+            } elseif ($updated -match '</PropertyGroup>') {
+                $updated = [regex]::Replace($updated, '(\s*</PropertyGroup>)', "`r`n    <AssemblyVersion>$fourPart</AssemblyVersion>`$1", 1)
+            }
+            if ($updated -match '<FileVersion>[^<]+</FileVersion>') {
+                $updated = [regex]::Replace($updated, '(<FileVersion>)[^<]+(</FileVersion>)', "`${1}$fourPart`${2}", 1)
+            } elseif ($updated -match '</PropertyGroup>') {
+                $updated = [regex]::Replace($updated, '(\s*</PropertyGroup>)', "`r`n    <FileVersion>$fourPart</FileVersion>`$1", 1)
+            }
+        }
+        "go_winres" {
+            $fourPart = ConvertTo-FourPartVersion -Ver $NewVersion
+            $updated = [regex]::Replace($updated, '("file_version"\s*:\s*")[^"]*(")', "`${1}$fourPart`${2}")
+            $updated = [regex]::Replace($updated, '("product_version"\s*:\s*")[^"]*(")', "`${1}$fourPart`${2}")
+            $updated = [regex]::Replace($updated, '("FileVersion"\s*:\s*")[^"]*(")', "`${1}$fourPart`${2}")
+            $updated = [regex]::Replace($updated, '("ProductVersion"\s*:\s*")[^"]*(")', "`${1}$NewVersion`${2}")
+        }
+        "android_gradle" {
+            if ($updated -match 'versionName\s*=?\s*["'']\d+\.\d+\.\d+["'']') {
+                $updated = [regex]::Replace($updated, '(versionName\s*=?\s*["''])\d+\.\d+\.\d+(["''])', "`${1}$NewVersion`${2}", 1)
+            }
+            $codeMatch = [regex]::Match($updated, '(versionCode\s*=?\s*)(\d+)')
+            if ($codeMatch.Success) {
+                $nextCode = [int]$codeMatch.Groups[2].Value + 1
+                $updated = [regex]::Replace($updated, '(versionCode\s*=?\s*)\d+', "`${1}$nextCode", 1)
             }
         }
         "cmake" {
@@ -524,11 +847,12 @@ function Get-ExpectedBuildDescription {
             return "uv run pyinstaller --noconfirm --onefile $modeFlag --name `"$ProjectName`" src/main.py"
         }
         "cargo" { return "cargo build --release" }
-        "go" { return "go build -ldflags=`"-s -w`" -o `"dist\$ProjectName.exe`" ." }
-        "dotnet" { return "dotnet publish `"src\$ProjectName.csproj`" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o `"dist\release`"" }
+        "go" { return "go-winres (winres/winres.json) + go build -ldflags=`"-s -w -X main.version=<ver>`" -o `"dist\$ProjectName.exe`" ." }
+        "dotnet" { return "dotnet publish `"src\$ProjectName.csproj`" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=<ver> -o `"dist\release`"" }
         "cmake_juce" { return "cmake -B build && cmake --build build --config Release" }
         "godot" { return "godot --headless --export-release `"Windows Desktop`" `"builds\$ProjectName.exe`"" }
         "unity" { return "Unity.exe -batchmode -quit -nographics -projectPath `".`" -buildWindows64Player `"Builds\$ProjectName.exe`"" }
+        "android_gradle" { return "gradlew.bat assembleRelease (signiert) / assembleDebug" }
         default { return "(kein Standard-Build definiert)" }
     }
 }
@@ -545,12 +869,16 @@ function Get-ExpectedArtifactHint {
         "cmake_juce" { return "build\*_artefacts\Release\Standalone\*.exe" }
         "godot" { return "builds\$ProjectName.exe (+ ggf. .pck)" }
         "unity" { return "Builds\$ProjectName.exe (+ ggf. $ProjectName-win64.zip)" }
+        "android_gradle" { return "app\build\outputs\apk\*\*.apk" }
         default { return "dist\*.exe" }
     }
 }
 
 function Invoke-ProjectBuild {
-    param([string]$RepoRoot)
+    param(
+        [string]$RepoRoot,
+        [string]$TargetVersion = ""
+    )
 
     $artifacts = New-Object System.Collections.Generic.List[string]
 
@@ -623,21 +951,32 @@ function Invoke-ProjectBuild {
                         $pyArgs.Add($iconFull)
                     }
                 }
+                $versionFile = New-PyInstallerVersionFile -RepoRoot $RepoRoot -Version $TargetVersion
+                if (-not [string]::IsNullOrWhiteSpace($versionFile) -and (Test-Path -LiteralPath $versionFile)) {
+                    $pyArgs.Add("--version-file")
+                    $pyArgs.Add($versionFile)
+                }
                 $pyArgs.Add($entryPoint)
 
                 Write-Info "Baue eigenständige EXE mit PyInstaller (--onefile)..."
-                if (Test-CommandExists "uv") {
-                    $uvArgs = @("run", "pyinstaller") + $pyArgs.ToArray()
-                    $rc = Invoke-ExternalCommand -FilePath "uv" -Arguments $uvArgs -AllowFailure
-                    if ($rc -ne 0) {
-                        Write-Warn "PyInstaller nicht in Projektumgebung gefunden – versuche 'uv run --with pyinstaller pyinstaller'..."
-                        $uvWithArgs = @("run", "--with", "pyinstaller", "pyinstaller") + $pyArgs.ToArray()
-                        Invoke-ExternalCommand -FilePath "uv" -Arguments $uvWithArgs -ErrorMessage "PyInstaller-Build fehlgeschlagen." | Out-Null
+                try {
+                    if (Test-CommandExists "uv") {
+                        $uvArgs = @("run", "pyinstaller") + $pyArgs.ToArray()
+                        $rc = Invoke-ExternalCommand -FilePath "uv" -Arguments $uvArgs -AllowFailure
+                        if ($rc -ne 0) {
+                            Write-Warn "PyInstaller nicht in Projektumgebung gefunden – versuche 'uv run --with pyinstaller pyinstaller'..."
+                            $uvWithArgs = @("run", "--with", "pyinstaller", "pyinstaller") + $pyArgs.ToArray()
+                            Invoke-ExternalCommand -FilePath "uv" -Arguments $uvWithArgs -ErrorMessage "PyInstaller-Build fehlgeschlagen." | Out-Null
+                        }
+                    } elseif (Test-CommandExists "pyinstaller") {
+                        Invoke-ExternalCommand -FilePath "pyinstaller" -Arguments $pyArgs.ToArray() -ErrorMessage "PyInstaller-Build fehlgeschlagen." | Out-Null
+                    } else {
+                        throw "Weder 'uv' noch 'pyinstaller' wurde im PATH gefunden."
                     }
-                } elseif (Test-CommandExists "pyinstaller") {
-                    Invoke-ExternalCommand -FilePath "pyinstaller" -Arguments $pyArgs.ToArray() -ErrorMessage "PyInstaller-Build fehlgeschlagen." | Out-Null
-                } else {
-                    throw "Weder 'uv' noch 'pyinstaller' wurde im PATH gefunden."
+                } finally {
+                    if (-not [string]::IsNullOrWhiteSpace($versionFile) -and (Test-Path -LiteralPath $versionFile)) {
+                        Remove-Item -LiteralPath $versionFile -Force -ErrorAction SilentlyContinue
+                    }
                 }
             }
 
@@ -684,15 +1023,45 @@ function Invoke-ProjectBuild {
             if (-not (Test-CommandExists "go")) {
                 throw "'go' wurde im PATH nicht gefunden. Bitte Go-Toolchain installieren."
             }
-            $distDir = Join-Path $RepoRoot "dist"
-            New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-            $outExe = Join-Path $distDir ($ProjectName + ".exe")
-            Write-Info "Baue Go-EXE ('$outExe')..."
-            Invoke-ExternalCommand -FilePath "go" -Arguments @("build", "-ldflags=-s -w", "-o", $outExe, ".") -ErrorMessage "Go-Build fehlgeschlagen." | Out-Null
-            if (-not (Test-Path -LiteralPath $outExe)) {
-                throw "Die Go-EXE wurde nicht erzeugt: $outExe"
+            $buildVer = if (-not [string]::IsNullOrWhiteSpace($TargetVersion)) { $TargetVersion.Trim() -replace '^v', '' } else { "0.1.0" }
+            $winresPath = Sync-GoWinResFile -RepoRoot $RepoRoot -Version $buildVer
+            $generatedSyso = $false
+            try {
+                if ($null -ne $winresPath) {
+                    if (Test-CommandExists "go-winres") {
+                        Write-Info "Erzeuge Windows-Ressourcen (.syso) mit go-winres..."
+                        $wrRc = Invoke-ExternalCommand -FilePath "go-winres" -Arguments @("make", "--in", $winresPath, "--out", "rsrc") -AllowFailure
+                        if ($wrRc -eq 0) {
+                            $generatedSyso = $true
+                        } else {
+                            Write-Warn "go-winres fehlgeschlagen – fahre ohne eingebettete Windows-Ressourcen fort."
+                        }
+                    } else {
+                        Write-Info "go-winres nicht gefunden – versuche 'go run github.com/tc-hib/go-winres@latest'..."
+                        $wrRc = Invoke-ExternalCommand -FilePath "go" -Arguments @("run", "github.com/tc-hib/go-winres@latest", "make", "--in", $winresPath, "--out", "rsrc") -AllowFailure
+                        if ($wrRc -eq 0) {
+                            $generatedSyso = $true
+                        } else {
+                            Write-Warn "Windows-Ressourcen (.syso) konnten nicht erstellt werden – fahre ohne EXE-Details fort."
+                        }
+                    }
+                }
+
+                $distDir = Join-Path $RepoRoot "dist"
+                New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+                $outExe = Join-Path $distDir ($ProjectName + ".exe")
+                Write-Info "Baue Go-EXE ('$outExe')..."
+                Invoke-ExternalCommand -FilePath "go" -Arguments @("build", "-ldflags=-s -w -X main.version=$buildVer", "-o", $outExe, ".") -ErrorMessage "Go-Build fehlgeschlagen." | Out-Null
+                if (-not (Test-Path -LiteralPath $outExe)) {
+                    throw "Die Go-EXE wurde nicht erzeugt: $outExe"
+                }
+                $artifacts.Add($outExe)
+            } finally {
+                if ($generatedSyso) {
+                    Get-ChildItem -Path $RepoRoot -Filter "rsrc_windows_*.syso" -File -ErrorAction SilentlyContinue |
+                        Remove-Item -Force -ErrorAction SilentlyContinue
+                }
             }
-            $artifacts.Add($outExe)
         }
         "dotnet" {
             if (-not (Test-CommandExists "dotnet")) {
@@ -708,7 +1077,9 @@ function Invoke-ProjectBuild {
             }
             $publishDir = Join-Path $RepoRoot "dist\release"
             New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
-            Write-Info "Veröffentliche .NET Single-File EXE (win-x64, self-contained)..."
+            $buildVer = if (-not [string]::IsNullOrWhiteSpace($TargetVersion)) { $TargetVersion.Trim() -replace '^v', '' } else { "0.1.0" }
+            $fourPart = ConvertTo-FourPartVersion -Ver $buildVer
+            Write-Info "Veröffentliche .NET Single-File EXE (win-x64, self-contained, Version $buildVer)..."
             Invoke-ExternalCommand -FilePath "dotnet" -Arguments @(
                 "publish", $csprojPath,
                 "-c", "Release",
@@ -716,6 +1087,9 @@ function Invoke-ProjectBuild {
                 "--self-contained", "true",
                 "-p:PublishSingleFile=true",
                 "-p:IncludeNativeLibrariesForSelfExtract=true",
+                "-p:Version=$buildVer",
+                "-p:FileVersion=$fourPart",
+                "-p:AssemblyVersion=$fourPart",
                 "-o", $publishDir
             ) -ErrorMessage ".NET Publish fehlgeschlagen." | Out-Null
 
@@ -771,8 +1145,17 @@ function Invoke-ProjectBuild {
             }
 
             $presetsFile = Join-Path $RepoRoot "export_presets.cfg"
+            $presetsExample = Join-Path $RepoRoot "export_presets.cfg.example"
+            if (-not (Test-Path -LiteralPath $presetsFile) -and (Test-Path -LiteralPath $presetsExample)) {
+                Copy-Item -LiteralPath $presetsExample -Destination $presetsFile -Force
+                Write-Info "export_presets.cfg aus export_presets.cfg.example erstellt."
+            }
             if (-not (Test-Path -LiteralPath $presetsFile)) {
                 throw "Keine 'export_presets.cfg' gefunden. Bitte im Godot Editor unter Projekt -> Export einmalig ein Preset 'Windows Desktop' anlegen."
+            }
+            $buildVer = if (-not [string]::IsNullOrWhiteSpace($TargetVersion)) { $TargetVersion.Trim() -replace '^v', '' } else { "0.1.0" }
+            if (Sync-GodotExportPresets -PresetsPath $presetsFile -Version $buildVer) {
+                Write-Info "Godot Windows-Export-Metadaten auf Version $buildVer aktualisiert."
             }
 
             $buildsDir = Join-Path $RepoRoot "builds"
@@ -842,6 +1225,38 @@ function Invoke-ProjectBuild {
                     $artifacts.Add($zipPath)
                 }
             }
+        }
+        "android_gradle" {
+            $gradlewBat = Join-Path $RepoRoot "gradlew.bat"
+            $gradleBin = ""
+            if (Test-Path -LiteralPath $gradlewBat) {
+                $gradleBin = $gradlewBat
+            } elseif (Test-CommandExists "gradle") {
+                $gradleBin = "gradle"
+            } else {
+                throw "Weder 'gradlew.bat' noch 'gradle' wurde gefunden. Bitte Gradle installieren oder Wrapper einrichten."
+            }
+
+            $keystoreProps = Join-Path $RepoRoot "keystore.properties"
+            $hasSigning = (Test-Path -LiteralPath $keystoreProps) -or (-not [string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_PATH))
+            $task = if ($hasSigning) { "assembleRelease" } else { "assembleDebug" }
+            $variant = if ($hasSigning) { "release" } else { "debug" }
+
+            if ($hasSigning) {
+                Write-Info "Signierungskonfiguration gefunden – baue signierte Release-APK ($task)..."
+            } else {
+                Write-Warn "Keine Signierungskonfiguration (keystore.properties / ANDROID_KEYSTORE_PATH) gefunden – baue Debug-APK ($task)."
+            }
+
+            Invoke-ExternalCommand -FilePath $gradleBin -Arguments @($task) -ErrorMessage "Android-Gradle-Build fehlgeschlagen." | Out-Null
+
+            $apkDir = Join-Path $RepoRoot "app\build\outputs\apk\$variant"
+            $apks = @(Get-ChildItem -Path $apkDir -Filter "*.apk" -File -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending)
+            if ($apks.Count -eq 0) {
+                throw "Keine APK-Datei unter '$apkDir' gefunden."
+            }
+            $artifacts.Add($apks[0].FullName)
         }
         default {
             throw "Unbekannter Build-Typ '$BuildKind'."
@@ -1324,7 +1739,7 @@ try {
             $artifacts = @((Resolve-Path -LiteralPath $resolvedArtifact).Path)
             Write-Info "Build übersprungen – verwende Artefakt: $($artifacts[0])"
         } else {
-            $artifacts = @(Invoke-ProjectBuild -RepoRoot $repoRoot)
+            $artifacts = @(Invoke-ProjectBuild -RepoRoot $repoRoot -TargetVersion $targetVersion)
             if ($artifacts.Count -eq 0) {
                 throw "Es wurde kein Release-Artefakt erstellt."
             }

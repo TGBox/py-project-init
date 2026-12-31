@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 import yaml
 from jinja2 import Environment, FileSystemLoader
@@ -27,6 +28,17 @@ from py_project_init.core.release_script import (
     write_release_script,
 )
 from py_project_init.core.subprocess_utils import hidden_subprocess_kwargs
+
+
+def _derive_juce_code(raw: str, fallback: str, prefix_char: str) -> str:
+    """Derives a valid 4-character JUCE plugin/manufacturer code."""
+    cleaned = re.sub(r"[^a-zA-Z0-9]", "", raw or "")
+    if not cleaned:
+        cleaned = fallback
+    if cleaned[0].isdigit():
+        cleaned = f"{prefix_char}{cleaned}"
+    padded = (cleaned + "xxxx")[:4]
+    return padded[0].upper() + padded[1:4].lower()
 
 
 def _summarize_output(text: str, max_len: int = 240) -> str:
@@ -850,6 +862,31 @@ class TemplateManager:
             ctx[RELEASE_SCRIPT_OPTION_ID] = False
 
         ctx[README_BADGES_OPTION_ID] = is_readme_badges_enabled(ctx)
+
+        if not ctx.get("current_year"):
+            ctx["current_year"] = str(datetime.now().year)
+
+        author_val = str(ctx.get("author") or "").strip()
+        project_name_val = str(ctx.get("project_name") or "App").strip() or "App"
+        license_val = str(ctx.get("license") or "").strip()
+        author_email_val = str(ctx.get("author_email") or "").strip()
+
+        if not ctx.get("copyright_notice"):
+            holder = author_val or project_name_val
+            if license_val:
+                ctx["copyright_notice"] = f"© {ctx['current_year']} {holder} ({license_val})"
+            else:
+                ctx["copyright_notice"] = f"© {ctx['current_year']} {holder}"
+
+        if not ctx.get("metadata_comments"):
+            comment_parts = [p for p in (license_val, author_email_val) if p]
+            ctx["metadata_comments"] = " – ".join(comment_parts)
+
+        if not ctx.get("juce_manufacturer_code"):
+            ctx["juce_manufacturer_code"] = _derive_juce_code(author_val, "Manu", "M")
+        if not ctx.get("juce_plugin_code"):
+            slug_or_name = str(ctx.get("project_slug") or project_name_val)
+            ctx["juce_plugin_code"] = _derive_juce_code(slug_or_name, "Plg1", "P")
 
         return ctx
 
