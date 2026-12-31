@@ -64,7 +64,7 @@ export function mountApp(
       <header class="app-header">
         <div>
           <h1>{{ project_name }}</h1>
-          <p class="subtitle">{{ description or 'Clientseitige PDF- & PostScript-Verarbeitung mit Ghostscript WebAssembly' }}</p>
+          <p class="subtitle">{{ (description or 'Clientseitige PDF- & PostScript-Verarbeitung mit Ghostscript WebAssembly') | markup }}</p>
         </div>
         <div class="header-actions">
           <span class="runtime-badge">${RUNTIME_LABELS['{{ runtime }}'] ?? 'Ghostscript WASM'}</span>

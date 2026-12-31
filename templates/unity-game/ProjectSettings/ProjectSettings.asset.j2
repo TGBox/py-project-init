@@ -5,7 +5,7 @@ PlayerSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 26
   productName: {{ project_name }}
-  companyName: {{ author if author else "DefaultCompany" }}
+  companyName: "{{ (author or "DefaultCompany") | strlit }}"
   bundleVersion: 0.1.0
   defaultScreenOrientation: 0
   defaultScreenWidth: 1920

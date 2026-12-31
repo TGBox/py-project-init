@@ -11,7 +11,7 @@ on:
 jobs:
   build-and-test:
     name: Build ({% raw %}${{ matrix.os }}{% endraw %})
-    runs-on: {% raw %}${{ matrix.os }}{% endraw %}
+    runs-on: {% raw %}${{ matrix.os }}{% endraw +%}
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +47,7 @@ jobs:
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build Plugin{% if with_tests %} and Tests{% endif %}
+      - name: Build Plugin{% if with_tests %} and Tests{% endif +%}
         run: cmake --build build --config Release --parallel
 {% if with_tests %}
 

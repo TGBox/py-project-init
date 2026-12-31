@@ -7,6 +7,8 @@ from py_project_init.core.github import load_token as load_github_token
 from py_project_init.core.gitlab import load_token as load_gitlab_token
 from py_project_init.core.icon_utils import validate_icon_path
 from py_project_init.core.launcher import CLI_OPEN_CHOICES, launch_project
+from py_project_init.core.naming import folder_name_error
+from py_project_init.core.paths import get_base_dir, get_user_templates_dir
 
 
 def run_cli(args: list[str] | None = None) -> int:
@@ -289,9 +291,12 @@ def run_cli(args: list[str] | None = None) -> int:
         )
         return 1
 
-    base_dir = Path(__file__).resolve().parent.parent.parent
-    templates_dir = base_dir / "templates"
-    manager = TemplateManager(templates_dir)
+    user_templates_dir = get_user_templates_dir()
+    manager = TemplateManager(
+        get_base_dir() / "templates",
+        custom_dirs=[user_templates_dir] if user_templates_dir and user_templates_dir.is_dir() else None,
+        user_templates_dir=user_templates_dir,
+    )
 
     if parsed.list:
         print("\nVerfügbare Vorlagen:")
@@ -359,6 +364,11 @@ def run_cli(args: list[str] | None = None) -> int:
 
     if not parsed.name:
         parser.print_help()
+        return 1
+
+    name_error = folder_name_error(parsed.name)
+    if name_error:
+        print(f"Fehler: {name_error}", file=sys.stderr)
         return 1
 
     template_id = parsed.template or "empty-project"

@@ -183,7 +183,7 @@ export default function App({ clientFactory }: AppProps) {
         <div>
           <h1>{{ project_name }}</h1>
           <p className="subtitle">
-            {{ description or 'Clientseitige PDF- & PostScript-Verarbeitung mit Ghostscript WebAssembly' }}
+            {{ (description or 'Clientseitige PDF- & PostScript-Verarbeitung mit Ghostscript WebAssembly') | markup }}
           </p>
         </div>
         <div className="header-actions">

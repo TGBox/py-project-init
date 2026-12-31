@@ -218,8 +218,9 @@ class TestTemplateManager(unittest.TestCase):
             self.assertIn("Tester", pyproject_content)
             self.assertIn("tester@example.com", pyproject_content)
             self.assertIn("MIT", pyproject_content)
-            self.assertIn('lint = "ruff check ."', pyproject_content)
-            self.assertIn('format = "ruff format ."', pyproject_content)
+            # Shell commands are not allowed there and would make "uv sync" fail
+            self.assertNotIn("ruff check .", pyproject_content)
+            self.assertIn('lint = "src.tools:lint_code"', pyproject_content)
 
     def test_generate_empty_project(self):
         """Verifies generating a project with the language-agnostic empty-project template."""

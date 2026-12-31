@@ -6,8 +6,12 @@
 
 - **Sprache:** {{ language }}
 - **Build / Packaging:** uv
-{% if docker %}- **Container:** Docker & Compose{% endif %}
-{% if github_actions %}- **CI/CD:** GitHub Actions{% endif %}
+{% if docker %}
+- **Container:** Docker & Compose
+{% endif %}
+{% if github_actions %}
+- **CI/CD:** GitHub Actions
+{% endif %}
 
 ## Ordnerstruktur
 
@@ -20,8 +24,13 @@
 │   └── tools.py
 ├── tests/
 │   └── test_main.py
-{% if docker %}├── Dockerfile{% endif %}
-{% if github_actions %}├── .github/workflows/ci.yml{% endif %}
+{% if docker %}
+├── Dockerfile
+├── docker-compose.yml
+{% endif %}
+{% if github_actions %}
+├── .github/workflows/ci.yml
+{% endif %}
 ├── .gitignore
 ├── pyproject.toml
 └── README.md
@@ -44,4 +53,9 @@ uv run test
 
 # Exe-Datei mit PyInstaller erstellen
 uv run build
+{% if docker %}
+
+# Im Container ausführen
+docker compose run --rm app
+{% endif %}
 ```

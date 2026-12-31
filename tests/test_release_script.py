@@ -223,7 +223,7 @@ class TestReleaseScript(unittest.TestCase):
                 # Only skip external template pre/post hooks (uv/cargo/etc.) so git init runs for real.
                 real_run = subprocess.run
 
-                def _selective_run(cmd, **kwargs):
+                def _selective_run(cmd, is_cancelled=None, **kwargs):
                     if isinstance(cmd, list) and cmd and cmd[0] == "git":
                         return real_run(cmd, **kwargs)
                     return subprocess.CompletedProcess(cmd, 0, "", "")

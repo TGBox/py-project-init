@@ -1,8 +1,15 @@
 """Global pytest fixtures to prevent tests from mutating real user settings or credentials."""
+import os
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# Qt's offscreen platform finds no fonts on Windows and then draws every character 12 px wide,
+# which makes all layout tests meaningless. Must be set before QApplication is created.
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Fonts"))
 
 
 @pytest.fixture(autouse=True)

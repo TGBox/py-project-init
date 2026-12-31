@@ -224,7 +224,12 @@ def load_token(base_url: str = DEFAULT_GITHUB_WEB, scope: str = "") -> str:
     if scope:
         return ""
 
-    env_token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    # Same rule as the GitHub CLI: the github.com token must never reach another server
+    if host in ("", "github.com", "www.github.com", "api.github.com") or host.endswith(".ghe.com"):
+        env_names = ("GITHUB_TOKEN", "GH_TOKEN")
+    else:
+        env_names = ("GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+    env_token = next((os.environ[name] for name in env_names if os.environ.get(name)), "")
     if env_token:
         return env_token.strip()
 

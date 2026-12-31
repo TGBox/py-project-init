@@ -245,7 +245,7 @@ class TestBinaryMetadata(unittest.TestCase):
             self._ctx("UnityMeta", app_icon_path=str(self.sample_ico)),
         )
         ps = files["ProjectSettings/ProjectSettings.asset"]["content"]
-        self.assertIn("companyName: Jane Doe", ps)
+        self.assertIn('companyName: "Jane Doe"', ps)
         self.assertNotIn("DefaultCompany", ps)
         expected_guid = compute_unity_icon_guid("UnityMeta")
         self.assertIn(f"guid: {expected_guid}", ps)

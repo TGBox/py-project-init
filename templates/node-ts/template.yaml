@@ -8,6 +8,13 @@ options:
   - id: "docker"
     label: "Dockerfile (Node Alpine)"
     default: false
+file_conditions:
+  - pattern: ".github/"
+    when: "github_actions"
+  - pattern: "Dockerfile"
+    when: "docker"
+  - pattern: ".dockerignore"
+    when: "docker"
 hooks:
   post_create:
     - ["npm", "install"]

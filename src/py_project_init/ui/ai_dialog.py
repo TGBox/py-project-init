@@ -113,7 +113,7 @@ class AiAdvisorDialog(QDialog):
         layout.addWidget(header)
 
         # ── Provider & Model Config Box ──
-        config_box = QGroupBox("⚙️ KI-Provider & Modell-Einstellungen")
+        config_box = QGroupBox("⚙️ KI-Provider && Modell-Einstellungen")
         config_layout = QVBoxLayout(config_box)
         config_layout.setSpacing(8)
 
@@ -219,7 +219,7 @@ class AiAdvisorDialog(QDialog):
         layout.addWidget(self.progress_container)
 
         # ── Result Presentation Box ──
-        self.result_box = QGroupBox("🎯 KI-Empfehlung & Architektur-Vorschlag")
+        self.result_box = QGroupBox("🎯 KI-Empfehlung && Architektur-Vorschlag")
         self.result_layout = QVBoxLayout(self.result_box)
         self.result_layout.setSpacing(10)
 

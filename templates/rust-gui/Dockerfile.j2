@@ -1,0 +1,32 @@
+# Build stage
+FROM rust:1-bookworm AS builder
+{% if framework == "tauri" %}
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev \
+    && rm -rf /var/lib/apt/lists/*
+{% elif framework == "gtk4" %}
+RUN apt-get update && apt-get install -y --no-install-recommends libgtk-4-dev \
+    && rm -rf /var/lib/apt/lists/*
+{% else %}
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libfontconfig-dev libxkbcommon-dev libwayland-dev \
+    && rm -rf /var/lib/apt/lists/*
+{% endif %}
+WORKDIR /app
+COPY . .
+RUN cargo build --release
+
+# Runtime image; the window needs a display server from outside the container
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+{% if framework == "tauri" %}
+    libwebkit2gtk-4.1-0 libxdo3 libayatana-appindicator3-1 librsvg2-2 \
+{% elif framework == "gtk4" %}
+    libgtk-4-1 \
+{% else %}
+    libfontconfig1 libgl1 libegl1 libwayland-client0 libwayland-egl1 \
+    libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 libxrandr2 \
+{% endif %}
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /app/target/release/{{ project_name }} /usr/local/bin/{{ project_name }}
+ENTRYPOINT ["{{ project_name }}"]

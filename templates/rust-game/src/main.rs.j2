@@ -171,7 +171,7 @@ impl EventHandler for MainState {
 }
 
 fn main() -> GameResult {
-    let (ctx, event_loop) = ContextBuilder::new("{{ project_slug }}", "{{ author | default('Rust Developer', true) }}")
+    let (ctx, event_loop) = ContextBuilder::new("{{ project_slug }}", "{{ author | default('Rust Developer', true) | strlit }}")
         .window_setup(WindowSetup::default().title(WINDOW_TITLE))
         .window_mode(
             WindowMode::default()

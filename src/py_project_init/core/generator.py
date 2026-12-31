@@ -1,9 +1,14 @@
+import json
 import os
 import re
 import shutil
+import signal
+import stat
 import subprocess
+import sys
 import tempfile
 import time
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 import yaml
@@ -15,6 +20,7 @@ from py_project_init.core.icon_utils import (
     get_planned_icon_entries,
     write_project_icon_files,
 )
+from py_project_init.core.naming import split_entry_points
 from py_project_init.core.readme_badges import (
     README_BADGES_OPTION_ID,
     inject_readme_badges,
@@ -29,6 +35,62 @@ from py_project_init.core.release_script import (
     write_release_script,
 )
 from py_project_init.core.subprocess_utils import hidden_subprocess_kwargs
+
+
+CANCEL_MESSAGE = "Initialisierung durch Benutzer abgebrochen."
+
+
+def _string_literal(value) -> str:
+    """Escapes text for use between double quotes in TOML, JSON, YAML, Python, Rust and Godot files."""
+    return json.dumps(str(value or ""), ensure_ascii=False)[1:-1]
+
+
+_MARKUP_ENTITIES = {ord(char): f"&#{ord(char)};" for char in "&<>{}`\\"}
+
+
+def _markup_text(value) -> str:
+    """Escapes text for HTML, JSX, Vue and Svelte markup, also inside JavaScript template strings."""
+    return str(value or "").translate(_MARKUP_ENTITIES)
+
+
+def _identifier(value) -> str:
+    """Reduces text to lowercase letters, digits and single hyphens, e.g. for a publisher id."""
+    ascii_text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
+
+
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """Ends a process including the children started through the shell."""
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            capture_output=True,
+            **hidden_subprocess_kwargs(),
+        )
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.kill()
+
+
+def _remove_readonly(func, path, _exc) -> None:
+    """Retries a deletion after clearing the read-only flag that Git sets on its objects."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def _remove_tree(path: Path, attempts: int = 10) -> None:
+    """Deletes a folder; retries because Windows releases files of ended processes with a delay."""
+    for attempt in range(attempts):
+        try:
+            shutil.rmtree(path, onexc=_remove_readonly)
+            return
+        except OSError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.2)
 
 
 def _derive_juce_code(raw: str, fallback: str, prefix_char: str) -> str:
@@ -101,10 +163,34 @@ class TemplateManager:
     _sleep = staticmethod(time.sleep)
 
     @staticmethod
-    def _run_hidden(cmd, **kwargs) -> subprocess.CompletedProcess:
-        """Runs a subprocess command with Windows console window suppression."""
+    def _run_hidden(cmd, is_cancelled=None, **kwargs) -> subprocess.CompletedProcess:
+        """Runs a subprocess command with Windows console window suppression.
+
+        With is_cancelled, the command is stopped as soon as the user cancels (InterruptedError).
+        """
         merged = {**hidden_subprocess_kwargs(), **kwargs}
-        return subprocess.run(cmd, **merged)
+        if is_cancelled is None:
+            return subprocess.run(cmd, **merged)
+
+        if merged.pop("capture_output", False):
+            merged.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # Own process group, so that the children of the shell can be stopped as well
+        if sys.platform != "win32":
+            merged["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **merged)
+        while True:
+            try:
+                stdout, stderr = proc.communicate(timeout=0.2)
+                return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+            except subprocess.TimeoutExpired:
+                if not is_cancelled():
+                    continue
+            _kill_process_tree(proc)
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            raise InterruptedError(CANCEL_MESSAGE)
 
     def __init__(
         self,
@@ -239,19 +325,60 @@ class TemplateManager:
 
     def _create_jinja_env(self, template_path: Path) -> Environment:
         """Creates a Jinja2 Environment with whitespace trimming to prevent unwanted blank lines."""
-        return Environment(
+        env = Environment(
             loader=FileSystemLoader(template_path),
             trim_blocks=True,
             lstrip_blocks=True,
         )
+        env.filters["strlit"] = _string_literal
+        env.filters["markup"] = _markup_text
+        env.filters["identifier"] = _identifier
+        return env
 
     def generate(
         self, target_dir: Path, template_id: str, context: dict, log_callback=print, is_cancelled=None
     ) -> list[str]:
-        """Creates the project and returns a list of failed steps (empty list = everything worked)."""
+        """Creates the project and returns a list of failed steps (empty list = everything worked).
+
+        If the user cancels, everything this run created locally is removed again.
+        """
+        existed = target_dir.exists()
+        was_empty = existed and not any(target_dir.iterdir())
+        try:
+            return self._generate(target_dir, template_id, context, log_callback, is_cancelled)
+        except InterruptedError:
+            if existed and not was_empty:
+                log_callback(f"Der Ordner enthielt bereits Dateien und bleibt unverändert liegen: {target_dir}")
+            else:
+                self._discard_target(target_dir, keep_root=existed, log_callback=log_callback)
+            raise
+
+    @staticmethod
+    def _discard_target(target_dir: Path, keep_root: bool, log_callback) -> None:
+        """Removes a half-finished project folder. Only for folders that were new or empty before."""
+        try:
+            if not target_dir.exists():
+                return
+            if keep_root:
+                for entry in target_dir.iterdir():
+                    if entry.is_dir() and not entry.is_symlink():
+                        _remove_tree(entry)
+                    else:
+                        entry.unlink()
+            else:
+                _remove_tree(target_dir)
+            log_callback("Der angefangene Projektordner wurde wieder entfernt.")
+        except OSError as exc:
+            log_callback(
+                f"⚠ Der angefangene Projektordner konnte nicht vollständig entfernt werden: {target_dir} ({exc})"
+            )
+
+    def _generate(
+        self, target_dir: Path, template_id: str, context: dict, log_callback, is_cancelled
+    ) -> list[str]:
         def check_cancel():
             if is_cancelled and is_cancelled():
-                raise InterruptedError("Initialisierung durch Benutzer abgebrochen.")
+                raise InterruptedError(CANCEL_MESSAGE)
 
         template_meta = self.templates.get(template_id)
         if not template_meta:
@@ -263,12 +390,21 @@ class TemplateManager:
         target_dir.mkdir(parents=True, exist_ok=True)
         problems: list[str] = []
 
+        for name, command in context.get("skipped_scripts", {}).items():
+            msg = (
+                f"Skript '{name}' ausgelassen: '{command}' ist in pyproject.toml nicht erlaubt. "
+                "Dort geht nur die Form modul:funktion, zum Beispiel src.tools:format_code."
+            )
+            log_callback(f"⚠ {msg}")
+            problems.append(msg)
+
         # 1. Optionale Pre-Init Hooks (z.B. uv init, uv venv)
         pre_init_hooks = template_meta.get("hooks", {}).get("pre_init", [])
         for cmd in pre_init_hooks:
             check_cancel()
             log_callback(f"Führe Pre-Init Schritt aus: {' '.join(cmd)}")
-            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True, shell=True)
+            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True, shell=True,
+                                   is_cancelled=is_cancelled)
             if res.returncode != 0:
                 output = res.stderr.strip() or res.stdout.strip()
                 log_callback(f"✖ Fehler bei Pre-Init (Exit-Code {res.returncode}): {output}")
@@ -468,7 +604,8 @@ class TemplateManager:
         for cmd in hooks:
             check_cancel()
             log_callback(f"Führe Hook aus: {' '.join(cmd)}")
-            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True, shell=True)
+            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True, shell=True,
+                                   is_cancelled=is_cancelled)
             if res.returncode != 0:
                 output = res.stderr.strip() or res.stdout.strip()
                 log_callback(f"✖ Fehler bei Hook (Exit-Code {res.returncode}): {output}")
@@ -489,6 +626,9 @@ class TemplateManager:
         if github_cfg.get("enabled"):
             check_cancel()
             github_state = self._prepare_github_remote(target_dir, context, log_callback, problems)
+
+        if (gitlab_state or github_state) and is_cancelled and is_cancelled():
+            log_callback("⚠ Das Projekt auf dem Server wurde bereits angelegt und bleibt dort bestehen.")
 
         # 8. Initialer Commit mit --no-verify
         check_cancel()
@@ -841,6 +981,25 @@ class TemplateManager:
                     break
         return problems
 
+    @staticmethod
+    def uses_custom_scripts(template_meta: dict) -> bool:
+        """Returns True if any file of the template writes the custom scripts."""
+        path = template_meta.get("path")
+        if not path:
+            return False
+        return any(
+            b"custom_scripts" in file.read_bytes() for file in Path(path).rglob("*.j2") if file.is_file()
+        )
+
+    @staticmethod
+    def uses_entry_points(template_meta: dict) -> bool:
+        """Returns True if the template writes the custom scripts to [project.scripts]."""
+        path = template_meta.get("path")
+        pyproject = Path(path) / "pyproject.toml.j2" if path else None
+        return bool(
+            pyproject and pyproject.is_file() and "custom_scripts" in pyproject.read_text(encoding="utf-8")
+        )
+
     def _enrich_context(self, context: dict, template_meta: dict) -> dict:
         """Returns a copy of context enriched with select/text option defaults and Android package fields."""
         ctx = dict(context)
@@ -895,6 +1054,10 @@ class TemplateManager:
                 ctx["target_sdk"] = "35"
             else:
                 ctx["target_sdk"] = str(ctx["target_sdk"])
+
+        # Shell commands in [project.scripts] make the whole pyproject.toml unusable
+        if ctx.get("custom_scripts") and self.uses_entry_points(template_meta):
+            ctx["custom_scripts"], ctx["skipped_scripts"] = split_entry_points(ctx["custom_scripts"])
 
         icon_ctx = compute_icon_context(
             ctx.get("app_icon_path"),
@@ -2034,8 +2197,9 @@ class TemplateManager:
         ]
         for cmd in commands:
             if is_cancelled and is_cancelled():
-                raise InterruptedError("Initialisierung durch Benutzer abgebrochen.")
-            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True)
+                raise InterruptedError(CANCEL_MESSAGE)
+            res = self._run_hidden(cmd, cwd=target_dir, capture_output=True, text=True,
+                                   is_cancelled=is_cancelled)
             if res.returncode != 0:
                 output = res.stderr.strip() or res.stdout.strip()
                 log_callback(f"✖ Git-Fehler: {output}")

@@ -1,12 +1,12 @@
 {
   "name": "{{ project_name }}",
   "version": "0.1.0",
-  "description": "{{ description }}",
+  "description": "{{ description | strlit }}",
 {% if author %}
-  "author": "{{ author }}{% if author_email %} <{{ author_email }}>{% endif %}",
+  "author": "{{ author | strlit }}{% if author_email %} <{{ author_email | strlit }}>{% endif %}",
 {% endif %}
 {% if license %}
-  "license": "{{ license }}",
+  "license": "{{ license | strlit }}",
 {% endif %}
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -14,7 +14,7 @@
 {% set scripts = {"build": "tsc", "start": "node dist/index.js", "dev": "tsx watch src/index.ts", "test": "vitest run", "typecheck": "tsc --noEmit"} %}
 {% if custom_scripts %}{% set _ = scripts.update(custom_scripts) %}{% endif %}
 {% for s_name, s_cmd in scripts.items() %}
-    "{{ s_name }}": "{{ s_cmd }}"{{ "," if not loop.last else "" }}
+    "{{ s_name | strlit }}": "{{ s_cmd | strlit }}"{{ "," if not loop.last else "" }}
 {% endfor %}
   },
   "devDependencies": {

@@ -1,20 +1,20 @@
 {% set ext_type = extension_type | default('command') %}
 {% set build_tool = bundler | default('esbuild') %}
-{% set pub_id = (author or 'local-dev') | lower | replace(' ', '-') | replace('_', '-') %}
+{% set pub_id = (author | identifier) or 'local-dev' %}
 {
   "name": "{{ project_name | lower | replace('_', '-') }}",
   "displayName": "{{ project_name }}",
-  "description": "{{ description or 'VS Code Extension' }}",
+  "description": "{{ (description or 'VS Code Extension') | strlit }}",
   "version": "0.1.0",
   "publisher": "{{ pub_id }}",
 {% if has_app_icon %}
   "icon": "{{ app_icon_png }}",
 {% endif %}
 {% if author %}
-  "author": "{{ author }}{% if author_email %} <{{ author_email }}>{% endif %}",
+  "author": "{{ author | strlit }}{% if author_email %} <{{ author_email | strlit }}>{% endif %}",
 {% endif %}
 {% if license %}
-  "license": "{{ license }}",
+  "license": "{{ license | strlit }}",
 {% endif %}
   "engines": {
     "vscode": "^1.90.0"
@@ -91,7 +91,7 @@
 {% endif %}
 {% if custom_scripts %}{% set _ = scripts.update(custom_scripts) %}{% endif %}
 {% for s_name, s_cmd in scripts.items() %}
-    "{{ s_name }}": "{{ s_cmd }}"{{ "," if not loop.last else "" }}
+    "{{ s_name | strlit }}": "{{ s_cmd | strlit }}"{{ "," if not loop.last else "" }}
 {% endfor %}
   },
   "devDependencies": {
