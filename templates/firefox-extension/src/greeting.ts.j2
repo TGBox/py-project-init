@@ -1,0 +1,16 @@
+export const DEFAULT_GREETING = "Hallo aus {{ project_name | strlit }}!";
+
+/** Message that the panel and content scripts send to the background script. */
+export interface GreetingRequest {
+  type: 'get-greeting';
+}
+
+export function isGreetingRequest(message: unknown): message is GreetingRequest {
+  return typeof message === 'object' && message !== null && 'type' in message && message.type === 'get-greeting';
+}
+
+/** Returns the custom greeting, or the default if it is missing or blank. */
+export function formatGreeting(customGreeting?: unknown): string {
+  const trimmed = typeof customGreeting === 'string' ? customGreeting.trim() : '';
+  return trimmed || DEFAULT_GREETING;
+}

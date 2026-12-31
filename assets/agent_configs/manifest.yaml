@@ -83,6 +83,14 @@ rules:
     templates: ["vscode-extension"]
     default: true
 
+  - id: "browser_extension_guidelines"
+    name: "Browser-Erweiterungen (Firefox & Chrome) Richtlinien"
+    description: "Manifest V3: minimale Berechtigungen, kurzlebige Hintergrundskripte, sichere Content Scripts, Nachrichten zwischen den Teilen und Vorgaben der Stores."
+    file: "rules/browser_extension_guidelines.md"
+    languages: ["TypeScript"]
+    templates: ["firefox-extension", "chrome-extension"]
+    default: true
+
   - id: "go_standards"
     name: "Go & Modul-Standards"
     description: "Idiomatisches Go: Klare Fehlerbehandlung (`if err != nil`), strukturierte Interfaces, Concurrency mit Goroutinen/Channels und schlanke Abhängigkeiten."

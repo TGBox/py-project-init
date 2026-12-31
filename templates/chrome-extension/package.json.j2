@@ -1,0 +1,38 @@
+{% set scripts = {
+  "dev": "node esbuild.mjs --watch",
+  "build": "node esbuild.mjs",
+  "test": "vitest run",
+  "typecheck": "tsc",
+  "lint": "eslint .",
+  "package": "node esbuild.mjs && node package.mjs"
+} %}
+{% if custom_scripts %}{% set _ = scripts.update(custom_scripts) %}{% endif %}
+{
+  "name": "{{ project_name | identifier }}",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "{{ (description or 'Chrome-Erweiterung') | strlit }}",
+{% if author %}
+  "author": "{{ author | strlit }}{% if author_email %} <{{ author_email | strlit }}>{% endif %}",
+{% endif %}
+{% if license %}
+  "license": "{{ license | strlit }}",
+{% endif %}
+  "scripts": {
+{% for s_name, s_cmd in scripts.items() %}
+    "{{ s_name | strlit }}": "{{ s_cmd | strlit }}"{{ "," if not loop.last else "" }}
+{% endfor %}
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "fflate": "^0.8.4",
+    "globals": "^17.15.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2"
+  }
+}

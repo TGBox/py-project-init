@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ project_name | markup }}: Einstellungen</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <form id="options-form">
+      <label for="greeting">Begrüßungstext</label>
+      <input id="greeting" type="text" autocomplete="off">
+      <button type="submit">Speichern</button>
+      <p id="status" role="status"></p>
+    </form>
+    <script src="options.js"></script>
+  </body>
+</html>

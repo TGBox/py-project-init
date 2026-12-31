@@ -54,7 +54,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 - **Echtzeit-Validierung:** Sofortige Prüfung des Projektnamens auf Konventionen (nur Buchstaben, Ziffern, `-` und `_`, muss mit einem Buchstaben beginnen).
 - **Optionales App-Icon (Build-Integration):**
   - Direkt in der GUI (inkl. Vorschau) oder per CLI-Flag `--icon <pfad>` kann optional ein Icon (`.ico`, `.png`, `.svg`, `.icns`, `.jpg`, `.jpeg`, `.bmp`, `.webp`) ausgewählt werden.
-  - Das Icon wird automatisch in das passende Format konvertiert (u. a. Multi-Resolution-`.ico`, PNG, Android `mipmap-*`-Größen, Unity `.meta`) und im jeweiligen Build-Schritt bzw. App-Manifest eingebunden (`python-gui`, `python-cli`, `python-game`, `.NET`, `Rust`, `Godot`, `Android`, `Web`, `Ghostscript WASM`, `VS Code Extension`, `C++ JUCE VST`, `Unity`).
+  - Das Icon wird automatisch in das passende Format konvertiert (u. a. Multi-Resolution-`.ico`, PNG, Android `mipmap-*`-Größen, Unity `.meta`) und im jeweiligen Build-Schritt bzw. App-Manifest eingebunden (`python-gui`, `python-cli`, `python-game`, `.NET`, `Rust`, `Godot`, `Android`, `Web`, `Ghostscript WASM`, `VS Code Extension`, `Firefox-Erweiterung`, `Chrome-Erweiterung`, `C++ JUCE VST`, `Unity`).
   - Der `pre-push`-Build-Hook (`hooks.buildexe`) nutzt automatisch `src/build.py` bzw. `hooks.appicon` / `assets/*.ico`.
 - **Optionales Release-Skript (`scripts/release.ps1`):**
   - Standardmäßig für alle 12 Desktop-, CLI- und Game-Vorlagen aktiviert (`python-cli`, `python-gui`, `python-game`, `python-tui`, `rust-cli`, `rust-gui`, `rust-game`, `go-app`, `dotnet-app`, `cpp-juce-vst`, `godot-game`, `unity-game`).
@@ -124,6 +124,8 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 | **Godot 4 Game** | GDScript / C# (Godot Engine 4) | Godot 4.4 / 4.3, Wahl zwischen **GDScript** und **C# (.NET 8, Godot Mono)**, 2D/3D, Renderer-Wahl (`Forward+`, `Mobile`, `Compatibility`), entkoppelte Spiellogik (`GameState`), `GameManager`, `ScreenModeController` (`F11` / `Alt+Enter`), Headless-Testrunner / xUnit, Git LFS, VS Code & GitHub Actions CI |
 | **C++ JUCE VST Plugin** | C++ (JUCE 8 / CMake) | Audio-Effekt, Synthesizer oder MIDI-FX für VST3 / AU / Standalone, APVTS-Parameter, echtzeitsichere DSP-Pipeline, Catch2 Unit-Tests, `.clang-format`, VS Code CMake-Setup & Cross-Platform GitHub Actions CI |
 | **Android App (Kotlin & Compose)** | Kotlin (Android / Gradle KTS) | Native Android-App mit Jetpack Compose (Material 3), Gradle Kotlin DSL & Version Catalog, Architekturwahl (Navigation + MVVM, Bottom-Nav, Single-Screen), konfigurierbare `package_prefix`/`minSdk`/`targetSdk`, optional Hilt/Koin DI, Room DB, Retrofit + Serialization, Unit-/Compose-UI-Tests & GitHub Actions CI |
+| **Firefox-Erweiterung** | TypeScript (Manifest V3 / web-ext) | **Popup** oder **Sidebar**, optionales Content Script und Einstellungsseite, esbuild, ESLint, Vitest, Start im Testprofil, Manifest-Prüfung, Paket und Signierung mit `web-ext`, optionale GitHub Actions CI |
+| **Chrome-Erweiterung** | TypeScript (Manifest V3) | **Popup** oder **Seitenleiste (Side Panel)**, Service Worker, optionales Content Script und Einstellungsseite, esbuild, ESLint, Vitest, ZIP-Paket für den Chrome Web Store, optionale GitHub Actions CI; läuft auch in Edge |
 | **Node/TypeScript** | TypeScript (npm / Node.js) | Modernes TS-Setup, Vitest, optionale GitHub Actions CI & Dockerfile |
 
 ---

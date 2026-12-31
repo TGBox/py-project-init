@@ -1,0 +1,22 @@
+import { formatGreeting, isGreetingRequest } from './greeting';
+
+// The browser stops this script when it is idle. Keep state in storage, not in variables.
+
+async function loadGreeting(): Promise<string> {
+{% if options_page %}
+  const { greeting } = await chrome.storage.local.get('greeting');
+  return formatGreeting(greeting);
+{% else %}
+  return formatGreeting();
+{% endif %}
+}
+
+chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  if (!isGreetingRequest(message)) return false;
+  void loadGreeting().then(sendResponse);
+  return true; // keeps the channel open for the asynchronous response
+});
+{% if ui_type == 'sidebar' %}
+
+void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+{% endif %}

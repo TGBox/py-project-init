@@ -1957,6 +1957,20 @@ class MainWindow(QMainWindow):
                 "package": "npx @vscode/vsce package",
                 "lint": "eslint src",
             }
+        elif t_id in ("firefox-extension", "chrome-extension"):
+            scripts = {
+                "dev": "node esbuild.mjs --watch",
+                "build": "node esbuild.mjs",
+                "test": "vitest run",
+                "typecheck": "tsc",
+                "lint": "eslint .",
+            }
+            if t_id == "firefox-extension":
+                scripts["start"] = "web-ext run"
+                scripts["package"] = "node esbuild.mjs && web-ext build"
+            else:
+                scripts["package"] = "node esbuild.mjs && node package.mjs"
+            return scripts
         elif "ghostscript" in t_id or "wasm" in t_id:
             return {
                 "dev": "vite",
@@ -3417,7 +3431,7 @@ class MainWindow(QMainWindow):
             "<p>Ein modernes Werkzeug zur Initialisierung von Programmierprojekten mit Jinja2-Vorlagen.</p>"
             "<p><b>Funktionen:</b></p>"
             "<ul>"
-            "<li>Unterstützt Python (CLI, FastAPI, GUI, Game, TUI), Rust (CLI, GUI, Game), Node/TypeScript, Web, Ghostscript WASM, Go, C# (.NET/Unity), Godot 4 (GDScript/C#), C++ (JUCE VST) und Android (Kotlin & Jetpack Compose)</li>"
+            "<li>Unterstützt Python (CLI, FastAPI, GUI, Game, TUI), Rust (CLI, GUI, Game), Node/TypeScript, Web, Firefox- und Chrome-Erweiterungen, Ghostscript WASM, Go, C# (.NET/Unity), Godot 4 (GDScript/C#), C++ (JUCE VST) und Android (Kotlin & Jetpack Compose)</li>"
             "<li>Optimierte Pipeline: uv init → uv venv → git init mit Git-Hooks (SemVer, Conventional Commits)</li>"
             "<li>Modulare Generierung von Coding-Agent-Regeln und Skills (.agents/ & AGENTS.md)</li>"
             "<li>Interaktive Live-Vorschau: Virtuelle Dateistruktur und Syntax-Inhalte vor der Erstellung prüfen</li>"
@@ -3456,4 +3470,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main(sys.argv))

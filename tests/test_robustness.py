@@ -327,7 +327,7 @@ def test_publisher_id_only_contains_allowed_characters() -> None:
 
 SCRIPT_TEMPLATES = {
     "python-cli", "python-gui", "python-game", "python-tui", "python-fastapi",
-    "node-ts", "vscode-extension", "ghostscript-wasm",
+    "node-ts", "vscode-extension", "ghostscript-wasm", "firefox-extension", "chrome-extension",
 }
 
 

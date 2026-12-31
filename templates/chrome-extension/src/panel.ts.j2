@@ -1,0 +1,16 @@
+import type { GreetingRequest } from './greeting';
+
+async function showGreeting(): Promise<void> {
+  const request: GreetingRequest = { type: 'get-greeting' };
+  const greeting: string = await chrome.runtime.sendMessage(request);
+  document.querySelector('#greeting')!.textContent = greeting;
+}
+{% if options_page %}
+
+document.querySelector('#open-options')!.addEventListener('click', () => {
+  void chrome.runtime.openOptionsPage();
+});
+chrome.storage.onChanged.addListener(() => void showGreeting());
+{% endif %}
+
+void showGreeting();

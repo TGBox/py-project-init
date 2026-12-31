@@ -1,0 +1,48 @@
+{% set scripts = {
+  "dev": "node esbuild.mjs --watch",
+  "build": "node esbuild.mjs",
+  "start": "web-ext run",
+  "test": "vitest run",
+  "typecheck": "tsc",
+  "lint": "eslint .",
+  "lint:manifest": "web-ext lint",
+  "package": "node esbuild.mjs && web-ext build",
+  "sign": "node esbuild.mjs && web-ext sign --channel=unlisted"
+} %}
+{% if custom_scripts %}{% set _ = scripts.update(custom_scripts) %}{% endif %}
+{
+  "name": "{{ project_name | identifier }}",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "{{ (description or 'Firefox-Erweiterung') | strlit }}",
+{% if author %}
+  "author": "{{ author | strlit }}{% if author_email %} <{{ author_email | strlit }}>{% endif %}",
+{% endif %}
+{% if license %}
+  "license": "{{ license | strlit }}",
+{% endif %}
+  "scripts": {
+{% for s_name, s_cmd in scripts.items() %}
+    "{{ s_name | strlit }}": "{{ s_cmd | strlit }}"{{ "," if not loop.last else "" }}
+{% endfor %}
+  },
+  "webExt": {
+    "sourceDir": "dist",
+    "artifactsDir": "packages",
+    "build": {
+      "overwriteDest": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/firefox-webext-browser": "^143.0.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2",
+    "web-ext": "^10.10.0"
+  }
+}

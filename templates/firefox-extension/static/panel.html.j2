@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ project_name | markup }}</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <h1>{{ project_name | markup }}</h1>
+    <p id="greeting" role="status"></p>
+{% if options_page %}
+    <button id="open-options" type="button">Einstellungen</button>
+{% endif %}
+    <script src="panel.js"></script>
+  </body>
+</html>
