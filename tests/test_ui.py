@@ -175,7 +175,7 @@ class TestMainWindow(unittest.TestCase):
         self.assertIn("--export-release", godot_scripts.get("build"))
         self.assertTrue(self.window.agent_rule_checkboxes["godot_game_standards"].isChecked())
         self.assertTrue(self.window.agent_skill_checkboxes["godot-scene-checker"].isChecked())
-        self.assertTrue(hasattr(self.window, "godot_btn"))
+        self.assertIn("godot", self.window.launch_actions)
         self.assertGreaterEqual(self.window.auto_open_combo.findData("godot"), 0)
 
         idx_vscode = self.window.template_combo.findData("vscode-extension")
@@ -310,13 +310,10 @@ class TestMainWindow(unittest.TestCase):
         with patch("py_project_init.ui.main_window.QMessageBox.information"):
             self.window._on_generation_finished(True, "C:/fake/path", False)
             self.assertFalse(self.window.launcher_widget.isHidden())
-            self.assertTrue(self.window.antigravity_btn.isEnabled())
-            self.assertTrue(self.window.android_studio_btn.isEnabled())
-            self.assertTrue(self.window.claude_desktop_btn.isEnabled())
-            self.assertTrue(self.window.claude_web_btn.isEnabled())
-            self.assertTrue(self.window.vscode_btn.isEnabled())
-            self.assertTrue(self.window.cursor_btn.isEnabled())
-            self.assertTrue(self.window.term_btn.isEnabled())
+            self.assertEqual(
+                list(self.window.launch_actions), [t.id for t in POST_CREATE_TARGETS if t.id != "none"]
+            )
+            self.assertTrue(all(action.isEnabled() for action in self.window.launch_actions.values()))
 
             # Simulate cancel
             self.window._on_generation_finished(False, "", True)
@@ -370,10 +367,10 @@ class TestMainWindow(unittest.TestCase):
                 "py_project_init.ui.main_window.launch_project",
                 return_value=LaunchResult(True, "OK"),
             ) as mock_manual:
-                self.window.claude_desktop_btn.click()
+                self.window.launch_actions["claude-desktop"].trigger()
                 self.assertEqual(mock_manual.call_args.args[0], "claude-desktop")
 
-                self.window.claude_web_btn.click()
+                self.window.launch_actions["claude-web"].trigger()
                 self.assertEqual(mock_manual.call_args.args[0], "claude-web")
                 self.assertIsNotNone(mock_manual.call_args.kwargs.get("clipboard_callback"))
 
@@ -421,12 +418,13 @@ class TestMainWindow(unittest.TestCase):
                     self.assertTrue(res)
                     self.assertEqual(context["framework"], "pyside6")
 
-    def test_tab_layout_and_live_inspector(self):
-        """Verifies the new 2-pane tabbed layout and dynamic live summary card."""
-        self.assertEqual(self.window.tabs.count(), 3)
-        self.assertIn("Projekt & Vorlage", self.window.tabs.tabText(0))
-        self.assertIn("Git-Hooks & Agenten", self.window.tabs.tabText(1))
-        self.assertIn("Metadaten & Skripte", self.window.tabs.tabText(2))
+    def test_dialog_tabs_and_live_inspector(self):
+        """Verifies the tabs of the details and settings dialogs and the dynamic live summary card."""
+        for tabs, expected in (
+            (self.window.details_tabs, ["Git-Hooks", "Agenten", "Skripte"]),
+            (self.window.settings_tabs, ["Allgemein", "GitLab", "GitHub"]),
+        ):
+            self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], expected)
 
         # Check live inspector components
         self.assertIsNotNone(self.window.summary_card)
@@ -649,27 +647,38 @@ class TestMainWindow(unittest.TestCase):
                     mock_warn.assert_not_called()
                     self.assertIn(expected_snippet, mock_info.call_args[0][2])
 
-    def test_left_tabs_fit_without_horizontal_scroll_when_maximized(self):
-        """Verifies left tabs fit without horizontal scrolling when maximized and linked labels sync enabled state."""
+    def test_pages_fit_without_horizontal_scroll(self):
+        """Verifies all pages fit without horizontal scrolling and linked labels sync enabled state."""
         self.window.show()
-        self.window.resize(1920, 1040)
         self.app.processEvents()
+        pages = [(None, self.window.main_scroll)]
+        for dialog, tabs in (
+            (self.window.details_dialog, self.window.details_tabs),
+            (self.window.settings_dialog, self.window.settings_tabs),
+        ):
+            pages += [(dialog, tabs.widget(i)) for i in range(tabs.count())]
 
-        for tab_idx in range(self.window.tabs.count()):
-            self.window.tabs.setCurrentIndex(tab_idx)
+        for page_idx, (dialog, scroll_area) in enumerate(pages):
+            if dialog is not None:
+                dialog.show()
+                tabs = (
+                    self.window.details_tabs
+                    if dialog is self.window.details_dialog
+                    else self.window.settings_tabs
+                )
+                tabs.setCurrentWidget(scroll_area)
             self.app.processEvents()
-            scroll_area = self.window.tabs.widget(tab_idx)
             self.assertIsInstance(scroll_area, QScrollArea)
             container = scroll_area.widget()
             self.assertEqual(
                 scroll_area.horizontalScrollBar().maximum(),
                 0,
-                f"Tab {tab_idx} still requires horizontal scrolling",
+                f"Page {page_idx} still requires horizontal scrolling",
             )
             self.assertLessEqual(
                 container.minimumSizeHint().width(),
                 scroll_area.viewport().width(),
-                f"Tab {tab_idx} container minimum width exceeds viewport",
+                f"Page {page_idx} container minimum width exceeds viewport",
             )
 
         # Verify wrapping checkboxes remain QCheckBox instances and sync enabled state to linked labels
@@ -803,7 +812,7 @@ class TestMainWindow(unittest.TestCase):
         self.assertEqual(self.window.icon_preview_label.text(), "🖼️")
 
     def test_new_project_button_and_menu_action_reset_fields_tab_and_focus(self):
-        """Verifies 'Neues Projekt' resets all non-persisted fields, keeps saved settings, returns to tab 0, and focuses name_input."""
+        """Verifies 'Neues Projekt' resets all non-persisted fields, keeps saved settings, and focuses name_input."""
         icon_path = Path(__file__).resolve().parent.parent / "assets" / "ProjectScaffolder.ico"
         self.assertTrue(icon_path.is_file())
 
@@ -876,11 +885,10 @@ class TestMainWindow(unittest.TestCase):
         self.assertFalse(self.window.launcher_widget.isHidden())
         self.assertTrue(self.window.log_view.toPlainText())
 
-        # Move to tab 2, show/activate window, focus another input, and click 'Neues Projekt'
-        self.window.tabs.setCurrentIndex(2)
+        # Show/activate window, focus another input, and click 'Neues Projekt'
         self.window.show()
         self.window.activateWindow()
-        self.window.script_name_input.setFocus()
+        self.window.desc_input.setFocus()
         self.app.processEvents()
 
         self.window.new_project_btn.click()
@@ -959,8 +967,7 @@ class TestMainWindow(unittest.TestCase):
         self.assertEqual(self.window.default_branch_input.text(), "master")
         self.assertEqual(self.window.auto_open_combo.currentData(), "vscode")
 
-        # Verify tab switched to first tab and focus is on project name input
-        self.assertEqual(self.window.tabs.currentIndex(), 0)
+        # Verify focus is on project name input
         self.assertIs(self.window.focusWidget(), self.window.name_input)
         self.assertTrue(self.window.name_input.hasFocus())
 
@@ -971,7 +978,6 @@ class TestMainWindow(unittest.TestCase):
         self.window.name_input.setText("123-bad")
         self.assertFalse(self.window.name_error_label.isHidden())
 
-        self.window.tabs.setCurrentIndex(1)
         self.window.show()
         self.window.activateWindow()
         self.app.processEvents()
@@ -982,7 +988,6 @@ class TestMainWindow(unittest.TestCase):
         self.assertEqual(self.window.name_input.text(), "")
         self.assertTrue(self.window.name_error_label.isHidden())
         self.assertFalse(self.window.agent_rule_checkboxes["python_standards"].isChecked())
-        self.assertEqual(self.window.tabs.currentIndex(), 0)
         self.assertIs(self.window.focusWidget(), self.window.name_input)
         self.assertTrue(self.window.name_input.hasFocus())
 

@@ -451,8 +451,6 @@ class TestAiAdvisorDialogAndUI(unittest.TestCase):
         self.dialog._apply_advice()
         self.assertEqual(self.dialog.selected_advice, sample_advice)
 
-        self.assertIsNotNone(self.window.ai_advisor_btn)
-
         self.window.name_input.setText(sample_advice.project_name)
         self.window.desc_input.setText(sample_advice.description)
         idx = self.window.template_combo.findData(sample_advice.recommended_template_id)

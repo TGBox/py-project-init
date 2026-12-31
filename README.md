@@ -6,14 +6,17 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 
 ## 🚀 Funktionen
 
-- **Moderne Qt-Oberfläche (Dark Mode):** Elegantes dunkles Design mit Statusanzeigen, Echtzeit-Validierung und interaktiven Hilfetexten in einer responsiven Scroll-Ansicht.
+- **Moderne Qt-Oberfläche (Dark Mode):** Elegantes dunkles Design mit Statusanzeigen, Echtzeit-Validierung und interaktiven Hilfetexten.
+  - **Hauptseite:** Name, Speicherort, Vorlage mit Optionen, Git-Server, Hook-Stufe und der Knopf **Projekt anlegen**. Rechts steht, was angelegt wird. Das Protokoll erscheint beim Anlegen.
+  - **Einstellungen** (`Strg + ,`): Autor, Lizenz, Branches, Server und Tokens des gewählten Profils.
+  - **Projekt anpassen:** einzelne Hooks, Agenten-Regeln und Skripte über die Knöpfe **Anpassen...**, **Regeln...** und **Skripte...**.
 - **Vollbild- & Fenstermodus:** Nahtloses Umschalten zwischen Standard- und Vollbildansicht jederzeit per Menü (**Ansicht → Vollbildmodus**) oder Taste `F11`.
 - **Interaktive Live-Vorschau (Virtuelles Rendern):**
   - Prüft vor dem Schreiben auf die Festplatte den kompletten virtuellen Dateibaum und gerenderte Dateiinhalte.
-  - Aufrufbar per Button **👁 Live-Vorschau**, Tastaturkürzel `Strg + P` oder über das Menü **Werkzeuge**.
+  - Aufrufbar per Button **Vorschau**, Tastaturkürzel `Strg + P` oder über das Menü **Werkzeuge**.
 - **✨ KI-Projektberater & Entscheidungshilfe (AI Advisor):**
   - Unterstützt interaktiv bei Unentschlossenheit bezüglich Programmiersprache, Technologiestack, Vorlagenwahl, Projekttitel und Implementierungsstrategie.
-  - Aufrufbar per Button **✨ KI-Entscheidungshilfe...** in Tab 1, Tastaturkürzel `Strg + Umschalt + A` oder über das Menü **Werkzeuge → ✨ KI-Projektberater & Entscheidungshilfe...**.
+  - Aufrufbar per Tastaturkürzel `Strg + Umschalt + A` oder über das Menü **Werkzeuge → ✨ KI-Projektberater & Entscheidungshilfe...**.
   - Unterstützt modernste LLM-Anbieter: **Google Gemini** (`gemini-2.5-flash`), **OpenAI** (`gpt-4o-mini`), **OpenRouter**, lokale Offline-Modelle via **Ollama** (`http://localhost:11434/v1`) sowie benutzerdefinierte OpenAI-kompatible Endpunkte.
   - **Integrierte Key- & Verbindungs-Verifizierung:**
     - Per Button **🔑 Key prüfen** (bzw. **🔌 Endpunkt prüfen**) kann die Gültigkeit des Schlüssels oder die Erreichbarkeit des lokalen Servers sofort überprüft werden, ohne erst eine Projektanfrage stellen zu müssen.
@@ -23,7 +26,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Sichere Schlüsselverwaltung: API-Keys werden verschlüsselt im Windows-Anmeldeinformationsspeicher (`keyring`) abgelegt oder alternativ aus Umgebungsvariablen (`GEMINI_API_KEY`, `OPENAI_API_KEY`, etc.) bezogen.
   - Vollbild-Unterstützung (`F11`) und Fenstermodus im Dialog gemäß GUI-Richtlinien.
 - **IDE- & Quickstart-Launcher:**
-  - Nach erfolgreicher Projekterstellung stehen 1-Klick-Buttons zur Verfügung:
+  - Nach erfolgreicher Projekterstellung öffnet ein Knopf das Projekt im bevorzugten Programm, weitere stehen unter **Öffnen mit...**:
     - **📱 Android Studio:** Öffnet das Projekt direkt in Android Studio (`studio64.exe` / `studio`).
     - **🎮 Godot Editor:** Öffnet das Projekt direkt im Godot Engine Editor (`godot --editor --path <zielordner>`).
     - **💻 VS Code:** Öffnet das Projekt direkt in Visual Studio Code (`code <zielordner>`).
@@ -47,10 +50,10 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Bereits existierende Repositories mit Commits werden geschützt und nicht überschrieben. Leere Repositories werden wiederverwendet.
 - **Headless CLI-Modus:**
   - Vollständige Steuerung über die Kommandozeile für Scripting und CI/CD ohne GUI-Zwang.
-- **System-Tool-Prüfung & 1-Klick-Installation:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`, `cmake`, `java`, `adb`, `godot`) im System-PATH. Fehlende (rot markierte) Werkzeuge lassen sich per Klick direkt über Paketmanager (`winget`, `Scoop`, `Chocolatey`, `Homebrew`, `APT`/`DNF`) oder die offizielle Download-Seite installieren – inklusive automatischer `PATH`-Aktualisierung.
+- **System-Tool-Prüfung & 1-Klick-Installation:** Live-Erkennung verfügbarer CLI-Werkzeuge (`git`, `uv`, `cargo`, `npm`, `go`, `dotnet`, `cmake`, `java`, `adb`, `godot`) im System-PATH. Die Hauptseite zeigt nur, was der gewählten Vorlage fehlt; die ganze Liste steht unter **Werkzeuge → Installierte Werkzeuge...**. Fehlende Werkzeuge lassen sich per Klick direkt über Paketmanager (`winget`, `Scoop`, `Chocolatey`, `Homebrew`, `APT`/`DNF`) oder die offizielle Download-Seite installieren – inklusive automatischer `PATH`-Aktualisierung.
 - **Echtzeit-Validierung:** Sofortige Prüfung des Projektnamens auf Konventionen (nur Buchstaben, Ziffern, `-` und `_`, muss mit einem Buchstaben beginnen).
 - **Optionales App-Icon (Build-Integration):**
-  - Direkt in der GUI (Tab 1, inkl. Vorschau) oder per CLI-Flag `--icon <pfad>` kann optional ein Icon (`.ico`, `.png`, `.svg`, `.icns`, `.jpg`, `.jpeg`, `.bmp`, `.webp`) ausgewählt werden.
+  - Direkt in der GUI (inkl. Vorschau) oder per CLI-Flag `--icon <pfad>` kann optional ein Icon (`.ico`, `.png`, `.svg`, `.icns`, `.jpg`, `.jpeg`, `.bmp`, `.webp`) ausgewählt werden.
   - Das Icon wird automatisch in das passende Format konvertiert (u. a. Multi-Resolution-`.ico`, PNG, Android `mipmap-*`-Größen, Unity `.meta`) und im jeweiligen Build-Schritt bzw. App-Manifest eingebunden (`python-gui`, `python-cli`, `python-game`, `.NET`, `Rust`, `Godot`, `Android`, `Web`, `Ghostscript WASM`, `VS Code Extension`, `C++ JUCE VST`, `Unity`).
   - Der `pre-push`-Build-Hook (`hooks.buildexe`) nutzt automatisch `src/build.py` bzw. `hooks.appicon` / `assets/*.ico`.
 - **Optionales Release-Skript (`scripts/release.ps1`):**
@@ -62,6 +65,11 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Beibehaltung der durch `uv init` erzeugten `.gitignore` kombiniert mit Template-spezifischen Ignore-Einträgen.
   - Sauberes Überschreiben von Dummy-Dateien durch die Jinja2-Vorlagen.
 - **Modulare Git-Hooks Integration (8 clientseitige Hooks):**
+  - Auswahl als Stufe, die pro Profil gespeichert wird:
+    - **Keine:** keine Hooks.
+    - **Basis:** alle Standard-Hooks außer `pre-push` und `pre-rebase`. Direkt auf `main` arbeiten bleibt möglich.
+    - **Streng** (Standard): alle Standard-Hooks mit Schutz für `main`, Tests sowie Markdown- und JSON-Prüfung vor dem Push.
+    - **Eigene Auswahl:** gilt nur für das aktuelle Projekt.
   - Feingranulare Auswahl in der UI für verfügbare Hooks aus dem Ordner `hooks/`:
     - **`pre-commit` (Branch-Schutz, Secret-, Size- & Meta-Scanner):** Warnt bzw. blockiert direkte Commits auf `main`/`master`, sobald der Pre-Push-Schutz aktiv ist (`hooks.protectmaincommit`; interaktive Bestätigung `[j/N]`, non-interaktiv Blockade mit Hinweis auf `git switch -c feature/<name>`), blockiert gestagte Secrets (`.env`, Private Keys, Android Keystores `*.jks`/`*.keystore`, `local.properties`), Dateien >10MB und prüft Unity `.meta`-Dateien-Integrität.
     - **`commit-msg` (Conventional Commits Linter):** Erzwingt standardisierte Commit-Nachrichten (`feat:`, `fix:`, `chore:`, `docs:`, etc.) mit Mindestlänge.
@@ -80,14 +88,14 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 - **Agenten-Regeln & Skills (.agents/):**
   - Modulare Bibliothek unter `assets/agent_configs/` für Coding-Assistenten.
   - Automatische, sprach- und vorlagenspezifische Empfehlungen für Regeln und Skills (z. B. `unity_csharp_standards` und `unity-meta-checker`).
-  - Individuelle An- und Abwahl in der Benutzeroberfläche.
+  - Individuelle An- und Abwahl in der Benutzeroberfläche. Gezeigt werden die empfohlenen Einträge, auf Wunsch alle.
   - Generiert `.agents/rules/`, `.agents/skills/` sowie eine strukturierte `AGENTS.md` im Projektstamm.
 - **Erweiterte Metadaten & Benutzerdefinierte Skripte:**
   - Autorenangaben (Name, E-Mail), Lizenzauswahl (MIT, Apache-2.0, GPL-3.0, etc.).
   - Konfigurierbare Skript-Tabelle (z. B. `format = ruff format .`), die direkt in `pyproject.toml` oder `package.json` geschrieben wird.
   - Dauerhafte Speicherung über `QSettings`.
 - **Profile „Privat“ und „Arbeit“:**
-  - Umschaltbar unter *Projekt-Stammdaten*. Jedes Profil hat eigene Angaben für Autor, E-Mail, Zielordner, Lizenz, Branches, Git-Server und Tokens.
+  - Umschaltbar oben rechts. Jedes Profil hat eigene Angaben für Autor, E-Mail, Zielordner, Lizenz, Branches, Git-Server, Tokens und Hook-Stufe.
   - Neue Projekte erhalten Autor und E-Mail des Profils als lokale Git-Identität (`user.name`, `user.email`). Leere Felder lassen die globale Git-Einstellung gelten.
   - Das zuerst verwendete Profil behält die bisherigen Tokens, die auch die CLI nutzt. Das andere Profil verwendet nur Tokens, die dort eingetragen wurden.
 - **Asynchrone Generierung mit Abbruch:** Hintergrund-Ausführung im separaten Thread; kann jederzeit über den **✖ Abbrechen**-Button sicher gestoppt werden.
@@ -237,6 +245,7 @@ hooks:
 | **F11** | Vollbildmodus umschalten (Vollbild ↔ Fenstermodus) |
 | **Strg + P** | Virtuelle Live-Vorschau öffnen |
 | **Strg + O** | Basis-Zielordner auswählen |
+| **Strg + ,** | Einstellungen des Profils öffnen |
 | **Strg + R** | Vorlagen & Assets neu einlesen |
 | **Strg + L** | Protokollfenster (Log) leeren |
 | **Strg + Q** | Anwendung beenden |
