@@ -197,7 +197,12 @@ class GitHubClient:
 
 # ── Token storage (Windows Credential Manager via keyring, env var, gh CLI fallback) ──
 
-def load_token(base_url: str = DEFAULT_GITHUB_WEB) -> str:
+def _scoped(key: str, scope: str) -> str:
+    return f"{scope}|{key}" if scope else key
+
+
+def load_token(base_url: str = DEFAULT_GITHUB_WEB, scope: str = "") -> str:
+    """Loads the token. With a scope (profile) only that profile's own entry counts, no fallback."""
     raw_url = (base_url or DEFAULT_GITHUB_WEB).strip().rstrip("/")
     candidates = [raw_url]
 
@@ -210,11 +215,14 @@ def load_token(base_url: str = DEFAULT_GITHUB_WEB) -> str:
     try:
         import keyring
         for key in candidates:
-            token = keyring.get_password(KEYRING_SERVICE, key)
+            token = keyring.get_password(KEYRING_SERVICE, _scoped(key, scope))
             if token:
                 return token
     except Exception:
         pass
+
+    if scope:
+        return ""
 
     env_token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if env_token:
@@ -223,8 +231,10 @@ def load_token(base_url: str = DEFAULT_GITHUB_WEB) -> str:
     # Fallback to local GitHub CLI if present and logged in
     try:
         if shutil.which("gh"):
+            # Always name the host: without it gh returns the github.com token for any server
+            gh_host = "github.com" if host in ("", "www.github.com", "api.github.com") else parsed.netloc.rpartition("@")[2]
             res = subprocess.run(
-                ["gh", "auth", "token"],
+                ["gh", "auth", "token", "--hostname", gh_host],
                 capture_output=True,
                 text=True,
                 timeout=3.0,
@@ -238,7 +248,7 @@ def load_token(base_url: str = DEFAULT_GITHUB_WEB) -> str:
     return ""
 
 
-def save_token(base_url: str, token: str) -> bool:
+def save_token(base_url: str, token: str, scope: str = "") -> bool:
     """Stores the token in the OS credential store. Returns False if unavailable."""
     raw_url = (base_url or DEFAULT_GITHUB_WEB).strip().rstrip("/")
     keys_to_save = [raw_url]
@@ -252,14 +262,14 @@ def save_token(base_url: str, token: str) -> bool:
         import keyring
         success = False
         for k in keys_to_save:
-            keyring.set_password(KEYRING_SERVICE, k, token)
+            keyring.set_password(KEYRING_SERVICE, _scoped(k, scope), token)
             success = True
         return success
     except Exception:
         return False
 
 
-def delete_token(base_url: str = DEFAULT_GITHUB_WEB) -> None:
+def delete_token(base_url: str = DEFAULT_GITHUB_WEB, scope: str = "") -> None:
     raw_url = (base_url or DEFAULT_GITHUB_WEB).strip().rstrip("/")
     keys_to_delete = [raw_url]
     parsed = urllib.parse.urlparse(raw_url if "://" in raw_url else f"https://{raw_url}")
@@ -272,7 +282,7 @@ def delete_token(base_url: str = DEFAULT_GITHUB_WEB) -> None:
         import keyring
         for k in keys_to_delete:
             try:
-                keyring.delete_password(KEYRING_SERVICE, k)
+                keyring.delete_password(KEYRING_SERVICE, _scoped(k, scope))
             except Exception:
                 pass
     except Exception:

@@ -1,9 +1,12 @@
 import ctypes
+import html
 import json
+import os
 import re
 import sys
 import shutil
 from pathlib import Path
+from urllib.parse import urlsplit
 from PySide6.QtCore import QThread, Signal, QSettings, QByteArray, QUrl, Qt, QEvent
 from PySide6.QtGui import QAction, QKeySequence, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
@@ -56,6 +59,29 @@ _VALID_NAME = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
 APP_USER_MODEL_ID = "DaniBani.ProjectScaffolder"
 APP_ICON_FILENAME = "ProjectScaffolder.ico"
 
+PROFILES = {"privat": "Privat", "arbeit": "Arbeit"}
+DEFAULT_PROFILE = "privat"
+# Settings that differ per profile; everything else (window, scripts, badges, ...) is shared
+PROFILE_KEYS = (
+    "last_path", "author_name", "author_email", "license", "default_branch",
+    "gitlab_enabled", "gitlab_url", "gitlab_namespace", "gitlab_visibility",
+    "gitlab_work_branch", "gitlab_create_mr", "gitlab_use_ssh", "gitlab_save_token",
+    "github_enabled", "github_url", "github_owner", "github_visibility",
+    "github_work_branch", "github_create_pr", "github_use_ssh", "github_save_token",
+)
+
+
+def _server_origin(url: str) -> str:
+    """Returns scheme://host[:port] of a server URL, used to tie a token to exactly one server."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    parsed = urlsplit(raw if "://" in raw else f"https://{raw}")
+    host = parsed.netloc.rpartition("@")[2].lower()
+    if host in ("www.github.com", "api.github.com"):
+        host = "github.com"
+    return f"{parsed.scheme.lower()}://{host}"
+
 
 def get_base_dir() -> Path:
     """Returns the application base directory for both source and frozen runs."""
@@ -65,6 +91,18 @@ def get_base_dir() -> Path:
             return Path(meipass)
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent.parent.parent
+
+
+def get_user_templates_dir() -> Path | None:
+    """Returns the permanent folder for own templates in the EXE, or None when run from source.
+
+    The bundled templates folder of a one-file EXE is a temporary directory that is deleted on exit.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    base = os.environ.get("APPDATA")
+    root = Path(base) if base else Path.home() / ".config"
+    return root / "ProjectScaffolder" / "templates"
 
 
 def get_app_icon_path() -> Path | None:
@@ -98,7 +136,15 @@ def launch_gui(argv: list[str] | None = None) -> int:
         app.setWindowIcon(app_icon)
     window = MainWindow()
     window.show()
+    window.ask_initial_profile()
     return app.exec()
+
+
+class _NoWheelComboBox(QComboBox):
+    """Combo box that ignores the mouse wheel, so scrolling the page never changes the value."""
+
+    def wheelEvent(self, event):
+        event.ignore()
 
 
 class _ClickableWrapLabel(QLabel):
@@ -244,7 +290,7 @@ class MainWindow(QMainWindow):
 
         # Load any custom templates directories from settings
         custom_dirs = [Path(p) for p in self.settings.value("custom_templates_dirs", []) if Path(p).is_dir()]
-        self.template_manager = TemplateManager(self.default_templates_dir, custom_dirs=custom_dirs)
+        self.template_manager = self._create_template_manager(custom_dirs)
         self.generator = self.template_manager
 
         self.tool_statuses: dict[str, bool] = {}
@@ -255,6 +301,9 @@ class MainWindow(QMainWindow):
         self.hook_checkboxes: dict[str, QCheckBox] = {}
         self.agent_rule_checkboxes: dict[str, QCheckBox] = {}
         self.agent_skill_checkboxes: dict[str, QCheckBox] = {}
+        # Server (origin) that the token currently in each field belongs to
+        self._gitlab_token_origin: str = ""
+        self._github_token_origin: str = ""
         self._last_target_dir: str = ""
         self._last_project_context: dict[str, str] = {}
         self._current_template_id: str = ""
@@ -270,6 +319,12 @@ class MainWindow(QMainWindow):
         self._refresh_agent_configs()
         self._refresh_script_preset_buttons()
         self._update_summary()
+
+    def _create_template_manager(self, custom_dirs: list[Path] | None = None) -> TemplateManager:
+        """Creates the template manager including the permanent folder for own templates (EXE only)."""
+        user_dir = get_user_templates_dir()
+        dirs = ([user_dir] if user_dir else []) + list(custom_dirs or [])
+        return TemplateManager(self.default_templates_dir, custom_dirs=dirs, user_templates_dir=user_dir)
 
     def _apply_theme(self):
         """Applies the modern dark stylesheet to the main window."""
@@ -455,6 +510,22 @@ class MainWindow(QMainWindow):
         # Stammdaten Box
         meta_group = QGroupBox("Projekt-Stammdaten")
         meta_layout = QVBoxLayout(meta_group)
+
+        profile_row = QHBoxLayout()
+        lbl_profile = QLabel("Profil:")
+        lbl_profile.setObjectName("formLabel")
+        self.profile_combo = _NoWheelComboBox()
+        self.profile_combo.setAccessibleName("Profil")
+        self.profile_combo.setToolTip(
+            "Jedes Profil hat eigene Angaben für Autor, E-Mail, Zielordner, Lizenz, Git-Server und Tokens."
+        )
+        for profile_id, profile_label in PROFILES.items():
+            self.profile_combo.addItem(profile_label, profile_id)
+        self.profile_combo.setCurrentIndex(self.profile_combo.findData(self._active_profile()))
+        self.profile_combo.activated.connect(self._on_profile_activated)
+        profile_row.addWidget(lbl_profile)
+        profile_row.addWidget(self.profile_combo, 1)
+        meta_layout.addLayout(profile_row)
 
         lbl_name = QLabel("Projektname:")
         lbl_name.setObjectName("formLabel")
@@ -656,7 +727,7 @@ class MainWindow(QMainWindow):
             return row
 
         self.gitlab_url_input = QLineEdit()
-        self.gitlab_url_input.setPlaceholderText("https://gitlab.data-al.de")
+        self.gitlab_url_input.setPlaceholderText("https://gitlab.example.com")
         _gl_row("GitLab-URL:", self.gitlab_url_input)
 
         self.gitlab_namespace_input = QLineEdit()
@@ -700,6 +771,7 @@ class MainWindow(QMainWindow):
         )
 
         self.gitlab_url_input.editingFinished.connect(self._load_gitlab_token)
+        self.gitlab_token_input.textChanged.connect(self._bind_gitlab_token)
         remote_layout.addWidget(self.gitlab_container)
 
         # ── GitHub Container ──
@@ -771,6 +843,7 @@ class MainWindow(QMainWindow):
         )
 
         self.github_url_input.editingFinished.connect(self._load_github_token)
+        self.github_token_input.textChanged.connect(self._bind_github_token)
         remote_layout.addWidget(self.github_container)
 
         # Initial Container-Sichtbarkeit
@@ -1020,6 +1093,7 @@ class MainWindow(QMainWindow):
         self.author_input = QLineEdit()
         self.author_input.setPlaceholderText("z. B. Max Mustermann")
         self.author_input.textChanged.connect(lambda t: self.settings.setValue("author_name", t.strip()))
+        self.author_input.textChanged.connect(lambda _: self._update_summary())
         vbox_author.addWidget(self.author_input)
 
         vbox_email = QVBoxLayout()
@@ -1027,6 +1101,7 @@ class MainWindow(QMainWindow):
         self.email_input = QLineEdit()
         self.email_input.setPlaceholderText("z. B. max@example.com")
         self.email_input.textChanged.connect(lambda t: self.settings.setValue("author_email", t.strip()))
+        self.email_input.textChanged.connect(lambda _: self._update_summary())
         vbox_email.addWidget(self.email_input)
 
         vbox_license = QVBoxLayout()
@@ -1152,6 +1227,10 @@ class MainWindow(QMainWindow):
         self.summary_features_label.setWordWrap(True)
         self.summary_features_label.setStyleSheet("color: #73daca; font-size: 12px;")
 
+        self.summary_profile_label = QLabel()
+        self.summary_profile_label.setWordWrap(True)
+
+        summary_layout.addWidget(self.summary_profile_label)
         summary_layout.addWidget(self.summary_name_label)
         summary_layout.addWidget(self.summary_template_label)
         summary_layout.addWidget(self.summary_path_label)
@@ -1352,6 +1431,14 @@ class MainWindow(QMainWindow):
             )
         else:
             self.summary_path_label.setText("<b>Ziel:</b> –")
+
+        author = self.author_input.text().strip()
+        email = self.email_input.text().strip()
+        identity = " ".join(part for part in (author, f"<{email}>" if email else "") if part)
+        self.summary_profile_label.setText(
+            f"<b>Profil:</b> {PROFILES[self._active_profile()]}<br>"
+            f"<b>Git-Identität:</b> {html.escape(identity or 'globale Git-Einstellung')}"
+        )
 
         features = []
         if hasattr(self, "git_hooks_enable_cb") and self.git_hooks_enable_cb.isChecked():
@@ -1928,7 +2015,7 @@ class MainWindow(QMainWindow):
     def _reset_custom_templates_dirs(self):
         """Resets custom templates directories to default."""
         self.settings.remove("custom_templates_dirs")
-        self.template_manager = TemplateManager(self.default_templates_dir)
+        self.template_manager = self._create_template_manager()
         self.generator = self.template_manager
         self._populate_templates()
         self._on_template_changed()
@@ -2074,6 +2161,25 @@ class MainWindow(QMainWindow):
             self.showFullScreen()
             self.fullscreen_action.setChecked(True)
 
+        self._load_profile_settings()
+        self.readme_badges_cb.setChecked(
+            self.settings.value("enable_readme_badges", True, type=bool)
+        )
+
+        # Restore scripts
+        self._load_scripts_settings()
+
+        # Restore auto-open target
+        saved_auto_open = str(self.settings.value("auto_open_target", "none") or "none")
+        idx_auto = self.auto_open_combo.findData(saved_auto_open)
+        if idx_auto < 0:
+            idx_auto = 0
+        self.auto_open_combo.blockSignals(True)
+        self.auto_open_combo.setCurrentIndex(idx_auto)
+        self.auto_open_combo.blockSignals(False)
+
+    def _load_profile_settings(self):
+        """Fills all fields that belong to the active profile."""
         # Restore last base path
         last_path = self.settings.value("last_path", "")
         if last_path and Path(last_path).is_dir():
@@ -2089,20 +2195,8 @@ class MainWindow(QMainWindow):
         idx = self.license_combo.findText(saved_license)
         if idx >= 0:
             self.license_combo.setCurrentIndex(idx)
-        self.readme_badges_cb.setChecked(
-            self.settings.value("enable_readme_badges", True, type=bool)
-        )
 
         # Restore Remote settings (GitLab / GitHub)
-        gl_enabled = self.settings.value("gitlab_enabled", False, type=bool)
-        gh_enabled = self.settings.value("github_enabled", False, type=bool)
-        if gl_enabled:
-            self.remote_gitlab_rb.setChecked(True)
-        elif gh_enabled:
-            self.remote_github_rb.setChecked(True)
-        else:
-            self.remote_none_rb.setChecked(True)
-
         self.gitlab_url_input.setText(self.settings.value("gitlab_url", ""))
         self.gitlab_namespace_input.setText(self.settings.value("gitlab_namespace", ""))
         idx = self.gitlab_visibility_combo.findData(self.settings.value("gitlab_visibility", "private"))
@@ -2112,7 +2206,6 @@ class MainWindow(QMainWindow):
         self.gitlab_work_branch_input.setText(self.settings.value("gitlab_work_branch", "develop"))
         self.gitlab_mr_cb.setChecked(self.settings.value("gitlab_create_mr", True, type=bool))
         self.gitlab_ssh_cb.setChecked(self.settings.value("gitlab_use_ssh", False, type=bool))
-        self._load_gitlab_token()
 
         gh_url = (self.settings.value("github_url", "https://github.com") or "").strip() or "https://github.com"
         self.github_url_input.setText(gh_url)
@@ -2123,21 +2216,110 @@ class MainWindow(QMainWindow):
         self.github_work_branch_input.setText(self.settings.value("github_work_branch", "develop"))
         self.github_pr_cb.setChecked(self.settings.value("github_create_pr", True, type=bool))
         self.github_ssh_cb.setChecked(self.settings.value("github_use_ssh", False, type=bool))
-        self._load_github_token()
 
+        self.gitlab_save_token_cb.setChecked(self.settings.value("gitlab_save_token", True, type=bool))
+        self.github_save_token_cb.setChecked(self.settings.value("github_save_token", True, type=bool))
+
+        # Provider last: selecting it loads the token for the URL that is already in the field
+        gl_enabled = self.settings.value("gitlab_enabled", False, type=bool)
+        gh_enabled = self.settings.value("github_enabled", False, type=bool)
+        if gl_enabled:
+            self.remote_gitlab_rb.setChecked(True)
+        elif gh_enabled:
+            self.remote_github_rb.setChecked(True)
+        else:
+            self.remote_none_rb.setChecked(True)
+        self._load_gitlab_token()
+        self._load_github_token()
         self._on_remote_provider_changed()
 
-        # Restore scripts
-        self._load_scripts_settings()
+    def _save_profile_settings(self):
+        """Stores all fields that belong to the active profile, including its tokens."""
+        self.settings.setValue("last_path", self.path_input.text().strip())
+        self.settings.setValue("author_name", self.author_input.text().strip())
+        self.settings.setValue("author_email", self.email_input.text().strip())
+        self.settings.setValue("license", self.license_combo.currentText())
+        self._save_gitlab_settings()
+        self._save_github_settings()
 
-        # Restore auto-open target
-        saved_auto_open = str(self.settings.value("auto_open_target", "none") or "none")
-        idx_auto = self.auto_open_combo.findData(saved_auto_open)
-        if idx_auto < 0:
-            idx_auto = 0
-        self.auto_open_combo.blockSignals(True)
-        self.auto_open_combo.setCurrentIndex(idx_auto)
-        self.auto_open_combo.blockSignals(False)
+    # ── Profile ─────────────────────────────────────────────────────────────
+
+    def _active_profile(self) -> str:
+        profile = str(self.settings.value("active_profile", "") or "")
+        return profile if profile in PROFILES else DEFAULT_PROFILE
+
+    def _token_scope(self) -> dict[str, str]:
+        """Returns the keyring scope of the active profile.
+
+        The first profile keeps the unscoped entries, so tokens saved earlier and the CLI keep working.
+        """
+        active = self._active_profile()
+        primary = str(self.settings.value("primary_profile", "") or "") or active
+        return {} if active == primary else {"scope": active}
+
+    def _assign_first_profile(self, profile: str):
+        """Declares which profile the settings and tokens stored so far belong to."""
+        self.settings.setValue("active_profile", profile)
+        self.settings.setValue("primary_profile", profile)
+        self.settings.sync()
+        self.profile_combo.setCurrentIndex(self.profile_combo.findData(profile))
+        self._update_summary()
+
+    def ask_initial_profile(self):
+        """Asks existing users once which profile their current settings belong to."""
+        if self.settings.contains("active_profile"):
+            return
+        if not self.settings.contains("geometry"):
+            self._assign_first_profile(DEFAULT_PROFILE)
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("Neu: Profile")
+        box.setText("Zu welchem Profil gehören deine bisherigen Einstellungen?")
+        box.setInformativeText(
+            "Autor, E-Mail, Zielordner, Git-Server und Tokens werden jetzt pro Profil gespeichert. "
+            "Das andere Profil beginnt leer."
+        )
+        buttons = {box.addButton(label, QMessageBox.AcceptRole): key for key, label in PROFILES.items()}
+        box.exec()
+        profile = buttons.get(box.clickedButton())
+        if profile:
+            self._assign_first_profile(profile)
+
+    def _on_profile_activated(self, _index: int = 0):
+        self._switch_profile(self.profile_combo.currentData())
+
+    def _switch_profile(self, new_profile: str):
+        """Stores the fields of the current profile and loads those of the other one."""
+        old_profile = self._active_profile()
+        if new_profile not in PROFILES or new_profile == old_profile:
+            return
+        if not self.settings.value("primary_profile", ""):
+            self.settings.setValue("primary_profile", old_profile)
+        self._save_profile_settings()
+
+        # The flat keys always hold the active profile, the others are parked under profiles/<id>/
+        for key in PROFILE_KEYS:
+            if self.settings.contains(key):
+                self.settings.setValue(f"profiles/{old_profile}/{key}", self.settings.value(key))
+            parked = f"profiles/{new_profile}/{key}"
+            if self.settings.contains(parked):
+                self.settings.setValue(key, self.settings.value(parked))
+            else:
+                self.settings.remove(key)
+        self.settings.setValue("active_profile", new_profile)
+        self.settings.sync()
+
+        # Tokens must never carry over into the other profile
+        self.gitlab_token_input.clear()
+        self.github_token_input.clear()
+        self._gitlab_token_origin = ""
+        self._github_token_origin = ""
+        self._load_profile_settings()
+
+        self.profile_combo.setCurrentIndex(self.profile_combo.findData(new_profile))
+        self._update_summary()
+        self.statusBar().showMessage(f"Profil „{PROFILES[new_profile]}“ geladen.", 4000)
 
     def _save_path_setting(self, text: str):
         cleaned = text.strip()
@@ -2149,13 +2331,8 @@ class MainWindow(QMainWindow):
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("windowState", self.saveState())
         self.settings.setValue("fullscreen", self.isFullScreen())
-        self.settings.setValue("last_path", self.path_input.text().strip())
-        self.settings.setValue("author_name", self.author_input.text().strip())
-        self.settings.setValue("author_email", self.email_input.text().strip())
-        self.settings.setValue("license", self.license_combo.currentText())
+        self._save_profile_settings()
         self.settings.setValue("enable_readme_badges", self.readme_badges_cb.isChecked())
-        self._save_gitlab_settings()
-        self._save_github_settings()
         self._save_scripts_settings()
         current_tpl = self.template_combo.currentData()
         if current_tpl:
@@ -2265,6 +2442,8 @@ class MainWindow(QMainWindow):
 
     def _collect_context(self) -> dict:
         """Collects the configuration and template options into a context dictionary."""
+        self._drop_foreign_gitlab_token()
+        self._drop_foreign_github_token()
         name = self.name_input.text().strip()
         template_id = self.template_combo.currentData() or ""
         template_meta = self.template_manager.templates.get(template_id, {})
@@ -2674,12 +2853,30 @@ class MainWindow(QMainWindow):
             self._load_github_token()
         self._update_summary()
 
+    def _bind_gitlab_token(self, _text: str = ""):
+        """Remembers which server the token in the field was entered or loaded for."""
+        self._gitlab_token_origin = _server_origin(self.gitlab_url_input.text())
+
+    def _drop_foreign_gitlab_token(self):
+        """Clears the token if the URL now points to another server than the one it belongs to."""
+        origin = _server_origin(self.gitlab_url_input.text())
+        if not origin or origin == self._gitlab_token_origin:
+            return
+        if self._gitlab_token_origin and self.gitlab_token_input.text().strip():
+            self.gitlab_token_input.clear()
+            self.statusBar().showMessage(
+                "Server geändert: Das bisherige GitLab-Token wurde aus dem Feld entfernt.", 6000
+            )
+        self._gitlab_token_origin = origin
+
     def _load_gitlab_token(self):
+        self._drop_foreign_gitlab_token()
         url = self.gitlab_url_input.text().strip()
         if url and not self.gitlab_token_input.text().strip():
-            self.gitlab_token_input.setText(load_gitlab_token(url))
+            self.gitlab_token_input.setText(load_gitlab_token(url, **self._token_scope()))
 
     def _save_gitlab_settings(self):
+        self._drop_foreign_gitlab_token()
         self.settings.setValue("gitlab_enabled", self.remote_gitlab_rb.isChecked())
         self.settings.setValue("gitlab_url", self.gitlab_url_input.text().strip())
         self.settings.setValue("gitlab_namespace", self.gitlab_namespace_input.text().strip())
@@ -2688,15 +2885,17 @@ class MainWindow(QMainWindow):
         self.settings.setValue("gitlab_work_branch", self.gitlab_work_branch_input.text().strip())
         self.settings.setValue("gitlab_create_mr", self.gitlab_mr_cb.isChecked())
         self.settings.setValue("gitlab_use_ssh", self.gitlab_ssh_cb.isChecked())
+        self.settings.setValue("gitlab_save_token", self.gitlab_save_token_cb.isChecked())
         url = self.gitlab_url_input.text().strip()
         token = self.gitlab_token_input.text().strip()
         if url and token and self.gitlab_save_token_cb.isChecked():
-            if not save_gitlab_token(url, token):
+            if not save_gitlab_token(url, token, **self._token_scope()):
                 self.statusBar().showMessage("Hinweis: Token konnte nicht im Anmeldeinformationsspeicher abgelegt werden.", 5000)
         elif url and not self.gitlab_save_token_cb.isChecked():
-            delete_gitlab_token(url)
+            delete_gitlab_token(url, **self._token_scope())
 
     def _test_gitlab_connection(self):
+        self._load_gitlab_token()
         url = self.gitlab_url_input.text().strip()
         token = self.gitlab_token_input.text().strip()
         if not url or not token:
@@ -2721,14 +2920,32 @@ class MainWindow(QMainWindow):
 
     # ── GitHub ──────────────────────────────────────────────────────────────
 
+    def _bind_github_token(self, _text: str = ""):
+        """Remembers which server the token in the field was entered or loaded for."""
+        self._github_token_origin = _server_origin(self.github_url_input.text() or "https://github.com")
+
+    def _drop_foreign_github_token(self):
+        """Clears the token if the URL now points to another server than the one it belongs to."""
+        origin = _server_origin(self.github_url_input.text().strip() or "https://github.com")
+        if origin == self._github_token_origin:
+            return
+        if self._github_token_origin and self.github_token_input.text().strip():
+            self.github_token_input.clear()
+            self.statusBar().showMessage(
+                "Server geändert: Das bisherige GitHub-Token wurde aus dem Feld entfernt.", 6000
+            )
+        self._github_token_origin = origin
+
     def _load_github_token(self):
+        self._drop_foreign_github_token()
         raw_url = self.github_url_input.text().strip() or "https://github.com"
         if not self.github_token_input.text().strip():
-            token = load_github_token(raw_url)
+            token = load_github_token(raw_url, **self._token_scope())
             if token:
                 self.github_token_input.setText(token)
 
     def _save_github_settings(self):
+        self._drop_foreign_github_token()
         url = self.github_url_input.text().strip() or "https://github.com"
 
         self.settings.setValue("github_enabled", self.remote_github_rb.isChecked())
@@ -2738,15 +2955,17 @@ class MainWindow(QMainWindow):
         self.settings.setValue("github_work_branch", self.github_work_branch_input.text().strip())
         self.settings.setValue("github_create_pr", self.github_pr_cb.isChecked())
         self.settings.setValue("github_use_ssh", self.github_ssh_cb.isChecked())
+        self.settings.setValue("github_save_token", self.github_save_token_cb.isChecked())
         self.settings.sync()
         token = self.github_token_input.text().strip()
         if url and token and self.github_save_token_cb.isChecked():
-            if not save_github_token(url, token):
+            if not save_github_token(url, token, **self._token_scope()):
                 self.statusBar().showMessage("Hinweis: GitHub-Token konnte nicht im Anmeldeinformationsspeicher abgelegt werden.", 5000)
         elif url and not self.github_save_token_cb.isChecked():
-            delete_github_token(url)
+            delete_github_token(url, **self._token_scope())
 
     def _test_github_connection(self):
+        self._load_github_token()
         url = self.github_url_input.text().strip() or "https://github.com"
 
         token = self.github_token_input.text().strip()

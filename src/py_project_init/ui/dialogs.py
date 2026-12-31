@@ -474,6 +474,22 @@ class RetrofitDialog(QDialog):
         if selected:
             self.target_path_input.setText(selected)
 
+    def _confirm_overwrite(self, conflicts: list[Path]) -> bool:
+        """Asks before existing, differing files are replaced. Returns True to continue."""
+        shown = "\n".join(f"• {p.as_posix()}" for p in conflicts[:12])
+        if len(conflicts) > 12:
+            shown += f"\n… und {len(conflicts) - 12} weitere"
+        res = QMessageBox.question(
+            self,
+            "Vorhandene Dateien ersetzen?",
+            f"Diese Dateien gibt es bereits mit anderem Inhalt:\n\n{shown}\n\n"
+            "Beim Fortfahren werden sie gesichert und dann ersetzt. "
+            "Der Sicherungsordner steht danach im Protokoll. Fortfahren?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        return res == QMessageBox.Yes
+
     def _run_retrofit(self):
         target_str = self.target_path_input.text().strip()
         if not target_str:
@@ -483,6 +499,18 @@ class RetrofitDialog(QDialog):
         target_path = Path(target_str)
         if not target_path.is_dir():
             QMessageBox.warning(self, "Ungültiger Pfad", f"Der Ordner '{target_path}' existiert nicht.")
+            return
+
+        conflicts = self.template_manager.find_retrofit_conflicts(
+            target_path,
+            selected_hooks=[h for h, cb in self.hook_checkboxes.items() if cb.isChecked()]
+            if self.enable_hooks_cb.isChecked() else [],
+            selected_rules=[r for r, cb in self.rule_checkboxes.items() if cb.isChecked()]
+            if self.enable_agent_cb.isChecked() else [],
+            selected_skills=[s for s, cb in self.skill_checkboxes.items() if cb.isChecked()]
+            if self.enable_agent_cb.isChecked() else [],
+        )
+        if conflicts and not self._confirm_overwrite(conflicts):
             return
 
         self.log_view.clear()
@@ -640,16 +668,17 @@ class CreateTemplateDialog(QDialog):
             QMessageBox.warning(self, "Ungültiger Pfad", f"'{src_path}' ist kein Verzeichnis.")
             return
 
-        out_dir = self.template_manager.default_templates_dir / tpl_name
-        if out_dir.exists():
-            res = QMessageBox.question(
+        templates_dir = self.template_manager.user_templates_dir
+        tpl_id = self.template_manager.template_id_from_name(tpl_name)
+        out_dir = templates_dir / tpl_id
+        if out_dir.exists() or tpl_id in self.template_manager.templates:
+            QMessageBox.warning(
                 self,
-                "Vorlage überschreiben?",
-                f"Eine Vorlage mit dem Namen '{tpl_name}' existiert bereits. Überschreiben?",
-                QMessageBox.Yes | QMessageBox.No
+                "Vorlage existiert bereits",
+                f"Eine Vorlage mit der ID '{tpl_id}' existiert bereits. "
+                f"Bitte wähle eine andere ID oder entferne zuerst den alten Ordner:\n{out_dir}",
             )
-            if res != QMessageBox.Yes:
-                return
+            return
 
         self.log_view.clear()
         self.log_view.append(f"Erstelle Vorlage '{tpl_name}' in {out_dir}...")
@@ -657,13 +686,14 @@ class CreateTemplateDialog(QDialog):
         try:
             self.template_manager.create_template_from_project(
                 source_dir=src_path,
-                output_dir=out_dir,
+                output_dir=templates_dir,
                 template_name=tpl_name,
                 language=lang,
                 description=desc,
                 log_callback=self.log_view.append
             )
-            self.template_manager.reload()
+            if tpl_id not in self.template_manager.templates:
+                raise RuntimeError(f"Die Vorlage wurde in '{out_dir}' angelegt, aber nicht in der Liste gefunden.")
             self.log_view.append("\n✔ Vorlage erfolgreich erstellt und registriert!")
             QMessageBox.information(
                 self, "Erfolg", f"Vorlage '{tpl_name}' wurde erfolgreich erstellt!"

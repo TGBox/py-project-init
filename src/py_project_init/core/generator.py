@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -52,6 +53,47 @@ def _summarize_output(text: str, max_len: int = 240) -> str:
     return summary if len(summary) <= max_len else summary[: max_len - 1] + "…"
 
 
+# Files that usually hold credentials and must never end up in a reusable template
+_SECRET_FILE_PATTERN = re.compile(
+    r"^(\.env(\..+)?|.+\.env|local\.properties|id_(rsa|dsa|ecdsa|ed25519)|.+\.(jks|keystore|pfx|p12|key|ppk))$",
+    re.IGNORECASE,
+)
+_ENV_EXAMPLE_PATTERN = re.compile(r"\.env\.(example|sample|template|dist)$", re.IGNORECASE)
+
+
+def _is_secret_file(filename: str) -> bool:
+    """Returns True for files such as .env or private keys; .env.example and similar are allowed."""
+    if _ENV_EXAMPLE_PATTERN.search(filename):
+        return False
+    return bool(_SECRET_FILE_PATTERN.match(filename))
+
+
+def _parameterize_text(text: str, source_name: str) -> str:
+    """Replaces the project name/slug by placeholders and escapes existing Jinja delimiters.
+
+    Escaping keeps e.g. GitHub Actions expressions or Vue bindings unchanged after rendering.
+    """
+    slug = source_name.lower().replace("-", "_")
+    names = "|".join(re.escape(n) for n in dict.fromkeys((source_name, slug)))
+    # Whole names only, so that a project called "app" does not change "apply"
+    name_re = rf"(?<![A-Za-z0-9])(?:{names})(?![A-Za-z0-9])"
+    # A single "{" directly before the name would otherwise merge with the inserted placeholder
+    token_re = re.compile(rf"\{{\{{|\{{%|\{{\#|\{{(?=(?:{names})(?![A-Za-z0-9]))|{name_re}")
+
+    def _replace(match: re.Match) -> str:
+        token = match.group(0)
+        if token.startswith("{"):
+            return "{{ '" + token + "' }}"
+        return "{{ project_name }}" if token == source_name else "{{ project_slug }}"
+
+    return token_re.sub(_replace, text)
+
+
+def _same_content(a: Path, b: Path) -> bool:
+    """Compares two files while ignoring CRLF/LF differences."""
+    return a.read_bytes().replace(b"\r\n", b"\n") == b.read_bytes().replace(b"\r\n", b"\n")
+
+
 class TemplateManager:
     # Replaceable in tests (fake client without network access)
     gitlab_client_factory = GitLabClient
@@ -70,8 +112,11 @@ class TemplateManager:
         custom_dirs: list[Path] | None = None,
         hooks_dir: Path | None = None,
         agent_configs_dir: Path | None = None,
+        user_templates_dir: Path | None = None,
     ):
         self.default_templates_dir: Path = templates_dir
+        # Where newly created templates are stored
+        self.user_templates_dir: Path = user_templates_dir or templates_dir
         self.templates_dirs: list[Path] = [templates_dir]
         if custom_dirs:
             for d in custom_dirs:
@@ -235,6 +280,10 @@ class TemplateManager:
         check_cancel()
         if not self._init_git_repo(target_dir, log_callback, initial_branch=context.get("default_branch")):
             problems.append("Git-Repository konnte nicht initialisiert werden (git init).")
+        elif not self._set_git_identity(
+            target_dir, context.get("author"), context.get("author_email"), log_callback
+        ):
+            problems.append("Git-Identität konnte nicht gesetzt werden (git config).")
 
         # 3. Git Hooks einrichten (falls ausgewählt)
         if context.get("enable_git_hooks", False):
@@ -940,6 +989,21 @@ class TemplateManager:
                 log_callback(f"✖ Git-Fehler: {res.stderr.strip() or res.stdout.strip()}")
                 return False
             log_callback(f"Erfolg: {' '.join(cmd)}")
+        return True
+
+    def _set_git_identity(self, target_dir: Path, name: str | None, email: str | None, log_callback) -> bool:
+        """Sets the commit identity for this repository only. Empty values keep the global setting."""
+        for key, value in (("user.name", name), ("user.email", email)):
+            value = (value or "").strip()
+            if not value:
+                continue
+            res = self._run_hidden(
+                ["git", "config", "--local", key, value], cwd=target_dir, capture_output=True, text=True
+            )
+            if res.returncode != 0:
+                log_callback(f"✖ Git-Fehler: {res.stderr.strip() or res.stdout.strip()}")
+                return False
+            log_callback(f"Git-Identität gesetzt: {key} = {value}")
         return True
 
     def _install_git_hooks(
@@ -1706,6 +1770,77 @@ class TemplateManager:
 
         return files_map
 
+    def find_retrofit_conflicts(
+        self,
+        target_dir: Path,
+        selected_hooks: list[str] | None = None,
+        selected_rules: list[str] | None = None,
+        selected_skills: list[str] | None = None,
+        project_name: str | None = None,
+    ) -> list[Path]:
+        """Lists existing files (relative to target_dir) that a retrofit would replace with other content."""
+        conflicts: list[Path] = []
+
+        def check(src: Path, dst: Path):
+            if src.is_file() and dst.is_file() and not _same_content(src, dst):
+                conflicts.append(dst.relative_to(target_dir))
+
+        hooks = list(selected_hooks or [])
+        if "pre-push" in hooks and "pre-commit" not in hooks:
+            hooks.append("pre-commit")  # is installed along with pre-push
+        for hook_id in hooks:
+            check(self.hooks_dir / hook_id, target_dir / ".git" / "hooks" / hook_id)
+
+        if selected_rules or selected_skills:
+            manifest = self.get_agent_manifest()
+            rules = [r for r in manifest.get("rules", []) if r.get("id") in (selected_rules or [])]
+            skills = [s for s in manifest.get("skills", []) if s.get("id") in (selected_skills or [])]
+            for rule in rules:
+                src = self.agent_configs_dir / rule.get("file", "")
+                check(src, target_dir / ".agents" / "rules" / src.name)
+            for skill in skills:
+                src_folder = self.agent_configs_dir / skill.get("folder", "")
+                dst_folder = target_dir / ".agents" / "skills" / src_folder.name
+                if not src_folder.is_dir() or not dst_folder.is_dir():
+                    continue
+                # The whole folder is replaced, so own additional files count as well
+                for dst in sorted(p for p in dst_folder.rglob("*") if p.is_file()):
+                    src = src_folder / dst.relative_to(dst_folder)
+                    if not src.is_file() or not _same_content(src, dst):
+                        conflicts.append(dst.relative_to(target_dir))
+
+            agents_md = target_dir / "AGENTS.md"
+            if agents_md.is_file():
+                new_content = self._generate_agents_md_content(
+                    [r for r in rules if (self.agent_configs_dir / r.get("file", "")).is_file()],
+                    [s for s in skills if (self.agent_configs_dir / s.get("folder", "")).is_dir()],
+                    project_name=project_name or target_dir.name,
+                )
+                old_bytes = agents_md.read_bytes().replace(b"\r\n", b"\n")
+                if old_bytes != new_content.encode("utf-8"):
+                    conflicts.append(Path("AGENTS.md"))
+        return conflicts
+
+    @staticmethod
+    def _backup_files(target_dir: Path, files: list[Path], log_callback) -> Path | None:
+        """Copies files (relative to target_dir) to a new backup folder before they are replaced."""
+        if not files:
+            return None
+        git_dir = target_dir / ".git"
+        # Inside .git the backup cannot be committed by accident
+        root = git_dir / "scaffolder-backup" if git_dir.is_dir() else target_dir / ".scaffolder-backup"
+        root.mkdir(parents=True, exist_ok=True)
+        backup_dir = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=root))
+        for rel in files:
+            # "git-hooks" instead of ".git/hooks" keeps the backup easy to browse
+            dest_rel = Path("git-hooks") / rel.name if rel.parts[0] == ".git" else rel
+            dest = backup_dir / dest_rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(target_dir / rel, dest)
+            log_callback(f"Gesichert: {rel.as_posix()}")
+        log_callback(f"Sicherungsordner: {backup_dir}")
+        return backup_dir
+
     def retrofit_hooks(
         self,
         target_dir: Path,
@@ -1732,8 +1867,11 @@ class TemplateManager:
         lint_cmd: str | None = None,
         app_icon: str | None = None,
     ):
-        """Retrofits git hooks into an existing project folder."""
+        """Retrofits git hooks into an existing project folder. Replaced hooks are backed up first."""
         self._init_git_repo(target_dir, log_callback)
+        self._backup_files(
+            target_dir, self.find_retrofit_conflicts(target_dir, selected_hooks=selected_hooks), log_callback
+        )
         self._install_git_hooks(
             target_dir,
             selected_hooks,
@@ -1770,7 +1908,14 @@ class TemplateManager:
         log_callback=print,
         project_name: str | None = None
     ):
-        """Retrofits agent rules, skills, and AGENTS.md into an existing project folder."""
+        """Retrofits agent rules, skills, and AGENTS.md. Replaced files are backed up first."""
+        conflicts = self.find_retrofit_conflicts(
+            target_dir,
+            selected_rules=selected_rules,
+            selected_skills=selected_skills,
+            project_name=project_name,
+        )
+        self._backup_files(target_dir, conflicts, log_callback)
         self._install_agent_configs(
             target_dir,
             selected_rules,
@@ -1778,6 +1923,11 @@ class TemplateManager:
             log_callback,
             project_name=project_name or target_dir.name
         )
+
+    @staticmethod
+    def template_id_from_name(template_name: str) -> str:
+        """Returns the folder name (template id) used for a template name."""
+        return re.sub(r"[^a-zA-Z0-9_-]", "-", template_name.lower().strip())
 
     def create_template_from_project(
         self,
@@ -1788,12 +1938,14 @@ class TemplateManager:
         description: str,
         log_callback=print
     ) -> Path:
-        """Derives a new reusable template from an existing project folder."""
+        """Derives a new template from an existing project folder and stores it in output_dir/<template id>."""
         if not source_dir.is_dir():
             raise ValueError(f"Quellverzeichnis '{source_dir}' existiert nicht.")
 
-        slug = re.sub(r"[^a-zA-Z0-9_-]", "-", template_name.lower().strip())
+        slug = self.template_id_from_name(template_name)
         target_tpl_dir = output_dir / slug
+        if target_tpl_dir.resolve().is_relative_to(source_dir.resolve()):
+            raise ValueError("Der Vorlagen-Ordner darf nicht innerhalb des Quellprojekts liegen.")
         target_tpl_dir.mkdir(parents=True, exist_ok=True)
 
         ignored_names = {
@@ -1802,32 +1954,44 @@ class TemplateManager:
             ".agents", "AGENTS.md"
         }
 
-        source_name = source_dir.name
+        source_name = source_dir.resolve().name
+        skipped_secrets: list[str] = []
         log_callback(f"Kopiere Projektdateien von '{source_dir}' nach '{target_tpl_dir}'...")
 
         for root, dirs, files in source_dir.walk():
             dirs[:] = [d for d in dirs if d not in ignored_names]
             rel_root = root.relative_to(source_dir)
-            dest_root = target_tpl_dir / rel_root
+            dest_root = target_tpl_dir / _parameterize_text(rel_root.as_posix(), source_name)
             dest_root.mkdir(parents=True, exist_ok=True)
 
             for file in files:
-                if file in {".DS_Store", "Thumbs.db"}:
+                # ".git" is a file in worktrees and submodules
+                if file in {".DS_Store", "Thumbs.db", ".git", "AGENTS.md"}:
+                    continue
+                if _is_secret_file(file):
+                    skipped_secrets.append((rel_root / file).as_posix())
                     continue
                 src_file = root / file
-                dest_file = dest_root / file
+                dest_file = dest_root / _parameterize_text(file, source_name)
 
                 try:
                     text = src_file.read_text(encoding="utf-8")
-                    param_text = text.replace(source_name, "{{ project_name }}")
-                    param_text = param_text.replace(source_name.lower().replace("-", "_"), "{{ project_slug }}")
-
-                    if file in {"pyproject.toml", "package.json", "Cargo.toml", "README.md"}:
-                        dest_file = dest_root / f"{file}.j2"
-
-                    dest_file.write_text(param_text, encoding="utf-8")
                 except UnicodeDecodeError:
+                    text = None
+                param_text = _parameterize_text(text, source_name) if text is not None else None
+                has_name = text is not None and (
+                    "{{ project_name }}" in param_text or "{{ project_slug }}" in param_text
+                )
+                if has_name or (text is not None and file.endswith(".j2")):
+                    # Only .j2 files are rendered later. Rendering drops one trailing newline.
+                    if param_text.endswith("\n"):
+                        param_text += "\n"
+                    dest_file.with_name(f"{dest_file.name}.j2").write_text(param_text, encoding="utf-8")
+                else:
                     shutil.copy2(src_file, dest_file)
+
+        if skipped_secrets:
+            log_callback("Nicht übernommen (mögliche Zugangsdaten): " + ", ".join(sorted(skipped_secrets)))
 
         tpl_config = {
             "name": template_name,

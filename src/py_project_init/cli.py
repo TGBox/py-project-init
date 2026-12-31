@@ -202,7 +202,7 @@ def run_cli(args: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--gitlab-url",
-        help="GitLab-Instanz, z. B. https://gitlab.data-al.de – aktiviert die GitLab-Anbindung. Token aus Windows-Tresor oder Umgebungsvariable GITLAB_TOKEN",
+        help="GitLab-Instanz, z. B. https://gitlab.example.com – aktiviert die GitLab-Anbindung. Token aus Windows-Tresor oder Umgebungsvariable GITLAB_TOKEN",
     )
     parser.add_argument(
         "--gitlab-namespace",

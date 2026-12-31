@@ -33,9 +33,11 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
 - **Retrofit-Modus für bestehende Repositories:**
   - Bestehende Codebasen können nachträglich mit den standardisierten Git-Hooks und Agent-Konfigurationen ausgestattet werden.
   - Über das Menü **Werkzeuge → Bestehendes Projekt nachrüsten...**.
+  - Vorhandene Dateien mit anderem Inhalt (`AGENTS.md`, eigene Hooks, Regeln, Skills) werden vor dem Ersetzen unter `.git/scaffolder-backup/` gesichert; die Oberfläche fragt vorher nach.
 - **Vorlagen-Ersteller (Template Creator):**
   - Erstellt aus einem bestehenden Projektordner automatisch eine neue, wiederverwendbare Jinja2-Vorlage mit generierter `template.yaml`.
   - Über das Menü **Vorlagen → Neue Vorlage aus bestehendem Projekt erstellen...**.
+  - Mögliche Zugangsdaten (`.env`, private Schlüssel, Keystores) werden nicht übernommen. In der EXE liegen eigene Vorlagen dauerhaft unter `%APPDATA%\ProjectScaffolder\templates`.
 - **Git-Remote-Anbindung (optional: GitLab & GitHub):**
   - **GitLab:** Legt das Projekt per API auf GitLab an – **inklusive README**, damit GitLab den Default-Branch (`main`) selbst erzeugt. So scheitert der erste Push nicht an „A default branch does not yet exist“, auch nicht mit Developer-Rechten.
   - **GitHub:** Legt das Repository per GitHub REST API (Python-Standardbibliothek, keine externen Abhängigkeiten) wahlweise im persönlichen Account oder unter einer Organisation an. Unterstützt `github.com` sowie GitHub Enterprise Server.
@@ -84,6 +86,10 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Autorenangaben (Name, E-Mail), Lizenzauswahl (MIT, Apache-2.0, GPL-3.0, etc.).
   - Konfigurierbare Skript-Tabelle (z. B. `format = ruff format .`), die direkt in `pyproject.toml` oder `package.json` geschrieben wird.
   - Dauerhafte Speicherung über `QSettings`.
+- **Profile „Privat“ und „Arbeit“:**
+  - Umschaltbar unter *Projekt-Stammdaten*. Jedes Profil hat eigene Angaben für Autor, E-Mail, Zielordner, Lizenz, Branches, Git-Server und Tokens.
+  - Neue Projekte erhalten Autor und E-Mail des Profils als lokale Git-Identität (`user.name`, `user.email`). Leere Felder lassen die globale Git-Einstellung gelten.
+  - Das zuerst verwendete Profil behält die bisherigen Tokens, die auch die CLI nutzt. Das andere Profil verwendet nur Tokens, die dort eingetragen wurden.
 - **Asynchrone Generierung mit Abbruch:** Hintergrund-Ausführung im separaten Thread; kann jederzeit über den **✖ Abbrechen**-Button sicher gestoppt werden.
 
 ---
@@ -162,7 +168,7 @@ uv run py-project-init mein-projekt -t python-cli --preview
 uv run py-project-init mein-service -t python-fastapi -p /pfad/zu/projekten
 
 # Projekt direkt auf GitLab anlegen (Token aus Windows-Tresor oder $env:GITLAB_TOKEN)
-uv run py-project-init cloud-net -t python-fastapi --gitlab-url https://gitlab.data-al.de --gitlab-namespace development
+uv run py-project-init cloud-net -t python-fastapi --gitlab-url https://gitlab.example.com --gitlab-namespace development
 
 # Projekt direkt auf GitHub anlegen (Token aus Windows-Tresor, gh auth token oder $env:GITHUB_TOKEN)
 uv run py-project-init cloud-hub -t python-fastapi --github --github-owner my-org
