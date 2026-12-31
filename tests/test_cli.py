@@ -500,6 +500,59 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("Ungültiges App-Icon", err.getvalue())
 
+    def test_readme_badges_cli_flags(self):
+        """Verifies README Shields.io badges are enabled by default and controlled by CLI flags."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Default: version + MIT license badges
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = run_cli([
+                    "cli_badges_default",
+                    "-t", "empty-project",
+                    "-p", temp_dir,
+                    "-l", "MIT",
+                    "--no-hooks",
+                    "--no-agents",
+                ])
+            self.assertEqual(code, 0)
+            readme_default = (Path(temp_dir) / "cli_badges_default" / "README.md").read_text(encoding="utf-8")
+            self.assertIn("![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat)", readme_default)
+            self.assertIn("![Lizenz](https://img.shields.io/badge/license-MIT-green?style=flat)", readme_default)
+
+            # --no-readme-badges: no badges inserted
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                code = run_cli([
+                    "cli_badges_off",
+                    "-t", "empty-project",
+                    "-p", temp_dir,
+                    "-l", "MIT",
+                    "--no-readme-badges",
+                    "--no-hooks",
+                    "--no-agents",
+                ])
+            self.assertEqual(code, 0)
+            readme_off = (Path(temp_dir) / "cli_badges_off" / "README.md").read_text(encoding="utf-8")
+            self.assertNotIn("img.shields.io/badge/", readme_off)
+
+            # Empty / Keine license: version badge only
+            for lic in ("", "Keine"):
+                slug = "cli_badges_empty" if lic == "" else "cli_badges_keine"
+                out = io.StringIO()
+                with patch("sys.stdout", out):
+                    code = run_cli([
+                        slug,
+                        "-t", "empty-project",
+                        "-p", temp_dir,
+                        "-l", lic,
+                        "--no-hooks",
+                        "--no-agents",
+                    ])
+                self.assertEqual(code, 0)
+                readme_txt = (Path(temp_dir) / slug / "README.md").read_text(encoding="utf-8")
+                self.assertIn("img.shields.io/badge/version-0.1.0-blue?style=flat", readme_txt)
+                self.assertNotIn("img.shields.io/badge/license-", readme_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

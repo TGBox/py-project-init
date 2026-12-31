@@ -164,6 +164,11 @@ def run_cli(args: list[str] | None = None) -> int:
         help="Optionales Release-Skript (scripts/release.ps1) nicht generieren",
     )
     parser.add_argument(
+        "--no-readme-badges",
+        action="store_true",
+        help="Versions- und Lizenz-Badges (Shields.io) im README.md nicht einfügen",
+    )
+    parser.add_argument(
         "--preview",
         action="store_true",
         help="Dateivorschau anzeigen, ohne Dateien auf die Festplatte zu schreiben",
@@ -388,6 +393,7 @@ def run_cli(args: list[str] | None = None) -> int:
         "author": parsed.author,
         "author_email": parsed.email,
         "license": parsed.license,
+        "enable_readme_badges": not parsed.no_readme_badges,
         "app_icon_path": app_icon_path,
         "custom_scripts": {},
         "docker": False,

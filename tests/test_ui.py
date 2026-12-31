@@ -997,6 +997,44 @@ class TestMainWindow(unittest.TestCase):
         finally:
             self.window.worker = None
 
+    def test_readme_badges_checkbox_summary_and_persistence(self):
+        """Verifies README badges checkbox defaults on, updates context/summary/preview, and persists."""
+        with tempfile.TemporaryDirectory() as settings_tmp:
+            settings = QSettings(str(Path(settings_tmp) / "badges.ini"), QSettings.IniFormat)
+            with (
+                patch("py_project_init.ui.main_window.load_github_token", return_value=""),
+                patch("py_project_init.ui.main_window.load_gitlab_token", return_value=""),
+            ):
+                win = MainWindow(settings=settings)
+                try:
+                    self.assertTrue(win.readme_badges_cb.isChecked())
+                    self.assertTrue(win._collect_context()["enable_readme_badges"])
+                    self.assertIn("README-Badges", win.summary_features_label.text())
+
+                    preview_on = win.template_manager.preview("empty-project", win._collect_context())
+                    self.assertIn(
+                        "img.shields.io/badge/version-0.1.0-blue?style=flat",
+                        preview_on["README.md"]["content"],
+                    )
+
+                    win.readme_badges_cb.setChecked(False)
+                    self.assertFalse(win._collect_context()["enable_readme_badges"])
+                    self.assertNotIn("README-Badges", win.summary_features_label.text())
+                    self.assertFalse(settings.value("enable_readme_badges", True, type=bool))
+
+                    preview_off = win.template_manager.preview("empty-project", win._collect_context())
+                    self.assertNotIn("img.shields.io/badge/", preview_off["README.md"]["content"])
+                finally:
+                    win.close()
+
+                # Reload from persisted settings -> remains unchecked
+                reloaded = MainWindow(settings=settings)
+                try:
+                    self.assertFalse(reloaded.readme_badges_cb.isChecked())
+                    self.assertFalse(reloaded._collect_context()["enable_readme_badges"])
+                finally:
+                    reloaded.close()
+
 
 if __name__ == "__main__":
     unittest.main()

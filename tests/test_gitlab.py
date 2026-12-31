@@ -102,7 +102,9 @@ class TestGitLabIntegration(unittest.TestCase):
         self.assertEqual(_git(target, "rev-parse", "develop~1"), _git(target, "rev-parse", "origin/main"))
         self.assertEqual(_git(target, "rev-parse", "develop"), _git(target, "rev-parse", "origin/develop"))
         self.assertEqual(_git(target, "rev-parse", "--abbrev-ref", "main@{upstream}"), "origin/main")
-        self.assertEqual((target / "README.md").read_text(encoding="utf-8"), "# cloud-net")
+        readme_txt = (target / "README.md").read_text(encoding="utf-8")
+        self.assertTrue(readme_txt.startswith("# cloud-net\n"))
+        self.assertIn("https://img.shields.io/badge/version-0.1.0-blue?style=flat", readme_txt)
         self.assertEqual(calls["merge_requests"], [(7, "develop", "main")])
 
     def test_existing_project_with_commits_is_left_untouched(self):
