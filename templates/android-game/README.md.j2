@@ -1,0 +1,60 @@
+# {{ project_name }}
+
+{{ description or "Android-Spiel in Kotlin." }}
+
+## Übersicht & Konfiguration
+
+- **Application-ID / Package:** `{{ application_id }}`
+- **Technik:** {{ "Kotlin mit libGDX" if framework == "libgdx" else "Kotlin ohne Engine (Android Canvas)" }}
+- **Ausrichtung:** {{ "Hochformat" if orientation == "portrait" else "Querformat" }}
+- **Min SDK:** API {{ min_sdk }} | **Target / Compile SDK:** API {{ target_sdk }}
+- **Tests:** {{ "Unit-Tests der Spiellogik" if enable_tests else "Deaktiviert" }}
+{% if author %}
+- **Autor:** {{ author }}{% if author_email %} ({{ author_email }}){% endif %}
+
+{% endif %}
+{% if license %}
+- **Lizenz:** {{ license }}
+{% endif %}
+
+## Das Beispielspiel
+
+Tippe oder ziehe auf dem Bildschirm, um die Figur zu den Münzen zu steuern. Eine Runde dauert 30 Sekunden.
+
+- `game/GameState.kt` enthält die Spielregeln ohne Android- oder Engine-Code.
+{% if framework == "libgdx" %}
+- `gdx/GdxGame.kt` liest Berührungen und zeichnet das Spiel mit libGDX.
+{% else %}
+- `canvas/GameView.kt` enthält die Spielschleife, liest Berührungen und zeichnet das Spiel.
+{% endif %}
+- `MainActivity.kt` startet das Spiel im Vollbild.
+- `app/src/main/assets/` nimmt Grafiken (`sprites/`) und Töne (`audio/`) auf.
+
+Das Spiel rechnet in einer festen virtuellen Auflösung und wird ohne Verzerrung auf den Bildschirm skaliert.
+
+## Erste Schritte
+
+1. **Android Studio öffnen:** Öffne das Projektverzeichnis in Android Studio. Der Gradle Sync lädt fehlende SDKs und Abhängigkeiten.
+2. **Gradle Wrapper erzeugen (optional für CLI-Builds, benötigt JDK 17 oder neuer):**
+
+   ```bash
+   gradle wrapper --gradle-version 9.6.0
+   ```
+
+3. **Wichtige Gradle-Befehle:**
+
+   ```bash
+   # Debug-APK bauen
+   ./gradlew assembleDebug
+{% if enable_tests %}
+
+   # Unit-Tests ausführen
+   ./gradlew testDebugUnitTest
+{% endif %}
+
+   # Android Lint prüfen
+   ./gradlew lintDebug
+
+   # Auf verbundenem Gerät oder Emulator installieren
+   ./gradlew installDebug
+   ```

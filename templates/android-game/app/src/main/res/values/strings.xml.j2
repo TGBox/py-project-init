@@ -1,0 +1,8 @@
+{% macro res(text) %}{{ text | replace("\\", "\\\\") | replace("'", "\\'") | replace('"', '\\"') | e }}{% endmacro %}
+<resources>
+    <string name="app_name">{{ res(project_name) }}</string>
+    <string name="app_description">{{ res(description or project_name) }}</string>
+    <string name="score_label">Punkte:</string>
+    <string name="time_label">Zeit:</string>
+    <string name="game_over">Zeit abgelaufen! Tippen zum Neustart</string>
+</resources>

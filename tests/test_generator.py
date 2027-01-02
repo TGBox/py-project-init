@@ -1571,6 +1571,8 @@ class TestTemplateManager(unittest.TestCase):
             ("android-app", {"app_type": "navigation_mvvm", "package_prefix": "com.example", "min_sdk": "26", "target_sdk": "35", "di_framework": "hilt", "enable_room": True, "enable_networking": True, "enable_tests": True}),
             ("android-app", {"app_type": "bottom_nav", "package_prefix": "de.test", "min_sdk": "24", "target_sdk": "34", "di_framework": "koin", "enable_room": False, "enable_networking": False, "enable_tests": True}),
             ("android-app", {"app_type": "single_screen", "package_prefix": "com.example", "min_sdk": "31", "target_sdk": "36", "di_framework": "none", "enable_room": False, "enable_networking": False, "enable_tests": False}),
+            ("android-game", {"framework": "libgdx", "orientation": "landscape", "target_sdk": "36", "enable_tests": True}),
+            ("android-game", {"framework": "none", "orientation": "portrait", "target_sdk": "37", "enable_tests": False}),
             ("ghostscript-wasm", {"wasm_runtime": "wghostscript", "ui_framework": "vanilla", "enable_coop_coep": False}),
             ("ghostscript-wasm", {"wasm_runtime": "bentopdf", "ui_framework": "react", "enable_coop_coep": True}),
             ("ghostscript-wasm", {"wasm_runtime": "local_wasm", "ui_framework": "vanilla", "enable_coop_coep": False}),

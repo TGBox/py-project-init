@@ -1,0 +1,9 @@
+# Keep line numbers so that crash reports stay readable.
+-keepattributes LineNumberTable,SourceFile
+-renamesourcefileattribute SourceFile
+{% if framework == "libgdx" %}
+
+# libGDX calls its classes from native code and by reflection (fonts, skins, enums).
+-keep class com.badlogic.gdx.** { *; }
+-dontwarn com.badlogic.gdx.**
+{% endif %}

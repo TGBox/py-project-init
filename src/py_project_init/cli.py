@@ -43,7 +43,7 @@ def run_cli(args: list[str] | None = None) -> int:
     parser.add_argument(
         "-t",
         "--template",
-        help="Vorlagen-ID (z. B. python-cli, python-fastapi, node-ts, rust-cli, godot-game, cpp-juce-vst, android-app, ghostscript-wasm)",
+        help="Vorlagen-ID (z. B. python-cli, python-fastapi, node-ts, rust-cli, godot-game, cpp-juce-vst, android-app, android-game, ghostscript-wasm)",
     )
     parser.add_argument(
         "-p",

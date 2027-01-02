@@ -1,0 +1,91 @@
+package {{ application_id }}.game
+
+import kotlin.math.hypot
+import kotlin.random.Random
+
+/**
+ * Rules of the sample game: steer the player to the coins before the time runs out.
+ *
+ * Contains no Android or engine code, so it runs in plain unit tests.
+ */
+class GameState(private val random: Random = Random.Default) {
+    var playerX = WORLD_WIDTH / 2
+        private set
+    var playerY = WORLD_HEIGHT / 2
+        private set
+    var coinX = 0f
+        private set
+    var coinY = 0f
+        private set
+    var score = 0
+        private set
+    var timeLeft = ROUND_SECONDS
+        private set
+
+    private var targetX = playerX
+    private var targetY = playerY
+
+    val isOver: Boolean
+        get() = timeLeft <= 0f
+
+    init {
+        placeCoin()
+    }
+
+    /** Sets the point in world coordinates that the player moves to. */
+    fun moveTo(x: Float, y: Float) {
+        targetX = x.coerceIn(PLAYER_RADIUS, WORLD_WIDTH - PLAYER_RADIUS)
+        targetY = y.coerceIn(PLAYER_RADIUS, WORLD_HEIGHT - PLAYER_RADIUS)
+    }
+
+    /** Advances the game. Long frames are shortened so that the player cannot jump over a coin. */
+    fun update(deltaSeconds: Float) {
+        if (isOver) return
+        val delta = deltaSeconds.coerceIn(0f, MAX_DELTA_SECONDS)
+        timeLeft = (timeLeft - delta).coerceAtLeast(0f)
+        movePlayer(PLAYER_SPEED * delta)
+        if (hypot(coinX - playerX, coinY - playerY) <= PLAYER_RADIUS + COIN_RADIUS) {
+            score++
+            placeCoin()
+        }
+    }
+
+    fun restart() {
+        playerX = WORLD_WIDTH / 2
+        playerY = WORLD_HEIGHT / 2
+        targetX = playerX
+        targetY = playerY
+        score = 0
+        timeLeft = ROUND_SECONDS
+        placeCoin()
+    }
+
+    private fun movePlayer(step: Float) {
+        val dx = targetX - playerX
+        val dy = targetY - playerY
+        val distance = hypot(dx, dy)
+        if (distance <= step) {
+            playerX = targetX
+            playerY = targetY
+        } else {
+            playerX += dx / distance * step
+            playerY += dy / distance * step
+        }
+    }
+
+    private fun placeCoin() {
+        coinX = COIN_RADIUS + random.nextFloat() * (WORLD_WIDTH - 2 * COIN_RADIUS)
+        coinY = COIN_RADIUS + random.nextFloat() * (WORLD_HEIGHT - 2 * COIN_RADIUS)
+    }
+
+    companion object {
+        /** Virtual resolution. The renderer scales it to the real screen without distortion. */
+        const val WORLD_WIDTH = {{ "720f" if orientation == "portrait" else "1280f" }}
+        const val WORLD_HEIGHT = {{ "1280f" if orientation == "portrait" else "720f" }}
+        const val PLAYER_RADIUS = 40f
+        const val COIN_RADIUS = 24f
+        const val PLAYER_SPEED = 600f
+        const val ROUND_SECONDS = 30f
+        const val MAX_DELTA_SECONDS = 0.1f
+    }
+}
