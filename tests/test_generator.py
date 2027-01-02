@@ -1069,7 +1069,7 @@ class TestTemplateManager(unittest.TestCase):
             "app_type": "navigation_mvvm",
             "package_prefix": "de.firma.mobile",
             "min_sdk": "26",
-            "target_sdk": "35",
+            "target_sdk": "36",
             "di_framework": "hilt",
             "enable_room": True,
             "enable_networking": True,
@@ -1103,7 +1103,8 @@ class TestTemplateManager(unittest.TestCase):
         self.assertIn('versionName = "0.1.0"', app_gradle)
         self.assertIn("versionCode = 1", app_gradle)
         self.assertIn("minSdk = 26", app_gradle)
-        self.assertIn("targetSdk = 35", app_gradle)
+        self.assertIn("compileSdk = 36", app_gradle)
+        self.assertIn("targetSdk = 36", app_gradle)
         self.assertNotIn("{{", app_gradle)
 
         manifest = files_full["app/src/main/AndroidManifest.xml"]["content"]
@@ -1118,7 +1119,7 @@ class TestTemplateManager(unittest.TestCase):
             "app_type": "bottom_nav",
             "package_prefix": "com.example",
             "min_sdk": "29",
-            "target_sdk": "35",
+            "target_sdk": "36",
             "di_framework": "koin",
             "enable_room": False,
             "enable_networking": False,
@@ -1568,7 +1569,7 @@ class TestTemplateManager(unittest.TestCase):
             ("cpp-juce-vst", {"plugin_type": "effect", "juce_source": "fetchcontent", "cpp_standard": "20", "plugin_formats": "vst3_standalone", "enable_tests": True}),
             ("cpp-juce-vst", {"plugin_type": "synth", "juce_source": "submodule", "cpp_standard": "17", "plugin_formats": "vst3_au_standalone", "enable_tests": False}),
             ("cpp-juce-vst", {"plugin_type": "midi_fx", "juce_source": "fetchcontent", "cpp_standard": "20", "plugin_formats": "vst3_only", "enable_tests": True}),
-            ("android-app", {"app_type": "navigation_mvvm", "package_prefix": "com.example", "min_sdk": "26", "target_sdk": "35", "di_framework": "hilt", "enable_room": True, "enable_networking": True, "enable_tests": True}),
+            ("android-app", {"app_type": "navigation_mvvm", "package_prefix": "com.example", "min_sdk": "26", "target_sdk": "36", "di_framework": "hilt", "enable_room": True, "enable_networking": True, "enable_tests": True}),
             ("android-app", {"app_type": "bottom_nav", "package_prefix": "de.test", "min_sdk": "24", "target_sdk": "34", "di_framework": "koin", "enable_room": False, "enable_networking": False, "enable_tests": True}),
             ("android-app", {"app_type": "single_screen", "package_prefix": "com.example", "min_sdk": "31", "target_sdk": "36", "di_framework": "none", "enable_room": False, "enable_networking": False, "enable_tests": False}),
             ("android-game", {"framework": "libgdx", "orientation": "landscape", "target_sdk": "36", "enable_tests": True}),
