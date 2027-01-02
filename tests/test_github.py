@@ -146,6 +146,8 @@ class TestGitHubIntegration(unittest.TestCase):
         self.assertTrue(readme_txt.startswith("# hub-net\n"))
         self.assertIn("https://img.shields.io/badge/version-0.1.0-blue?style=flat", readme_txt)
         self.assertEqual(calls["pull_requests"], [("my-org", "hub-net", "develop", "main")])
+        _git(target, "cm")
+        self.assertEqual(_git(target, "branch", "--show-current"), "main")
 
     def test_configured_default_branch_is_applied_on_github(self):
         fake, calls = _make_fake_client(self.server)

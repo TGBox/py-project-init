@@ -156,6 +156,12 @@ def _same_content(a: Path, b: Path) -> bool:
     return a.read_bytes().replace(b"\r\n", b"\n") == b.read_bytes().replace(b"\r\n", b"\n")
 
 
+# Aliases written to .git/config of every new project. "git cm" switches to main, or to master if there is no main.
+GIT_ALIASES = {
+    "cm": "!if git show-ref --verify --quiet refs/heads/main; then git checkout main; else git checkout master; fi",
+}
+
+
 class TemplateManager:
     # Replaceable in tests (fake client without network access)
     gitlab_client_factory = GitLabClient
@@ -420,6 +426,8 @@ class TemplateManager:
             target_dir, context.get("author"), context.get("author_email"), log_callback
         ):
             problems.append("Git-Identität konnte nicht gesetzt werden (git config).")
+        elif not self._set_git_aliases(target_dir, log_callback):
+            problems.append("Git-Alias konnte nicht gesetzt werden (git config).")
 
         # 3. Git Hooks einrichten (falls ausgewählt)
         if context.get("enable_git_hooks", False):
@@ -1292,6 +1300,24 @@ class TemplateManager:
                 log_callback(f"✖ Git-Fehler: {res.stderr.strip() or res.stdout.strip()}")
                 return False
             log_callback(f"Git-Identität gesetzt: {key} = {value}")
+        return True
+
+    def _set_git_aliases(self, target_dir: Path, log_callback) -> bool:
+        """Adds the default aliases to this repository only. An alias the repository already has is kept."""
+        for name, command in GIT_ALIASES.items():
+            key = f"alias.{name}"
+            existing = self._run_hidden(
+                ["git", "config", "--local", "--get", key], cwd=target_dir, capture_output=True, text=True
+            )
+            if existing.returncode == 0:
+                continue
+            res = self._run_hidden(
+                ["git", "config", "--local", key, command], cwd=target_dir, capture_output=True, text=True
+            )
+            if res.returncode != 0:
+                log_callback(f"✖ Git-Fehler: {res.stderr.strip() or res.stdout.strip()}")
+                return False
+            log_callback(f"Git-Alias gesetzt: git {name}")
         return True
 
     def _install_git_hooks(

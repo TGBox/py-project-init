@@ -106,6 +106,8 @@ class TestGitLabIntegration(unittest.TestCase):
         self.assertTrue(readme_txt.startswith("# cloud-net\n"))
         self.assertIn("https://img.shields.io/badge/version-0.1.0-blue?style=flat", readme_txt)
         self.assertEqual(calls["merge_requests"], [(7, "develop", "main")])
+        _git(target, "cm")
+        self.assertEqual(_git(target, "branch", "--show-current"), "main")
 
     def test_existing_project_with_commits_is_left_untouched(self):
         existing = {"id": 1, "empty_repo": False, "default_branch": "main", "http_url_to_repo": "x"}

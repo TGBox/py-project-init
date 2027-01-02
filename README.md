@@ -64,6 +64,7 @@ Ein modernes, grafisches Werkzeug (PySide6 / Qt) zur schnellen und konsistenten 
   - Deklarative `pre_init`-Hooks in `template.yaml` (z. B. automatisches `uv init` und `uv venv`).
   - Beibehaltung der durch `uv init` erzeugten `.gitignore` kombiniert mit Template-spezifischen Ignore-Einträgen.
   - Sauberes Überschreiben von Dummy-Dateien durch die Jinja2-Vorlagen.
+- **Git-Alias `git cm`:** Jedes neue Projekt erhält in seiner `.git/config` den Alias `cm`. Er wechselt auf `main` oder, wenn es kein lokales `main` gibt, auf `master`. Die globale Git-Konfiguration bleibt unverändert.
 - **Modulare Git-Hooks Integration (8 clientseitige Hooks):**
   - Auswahl als Stufe, die pro Profil gespeichert wird:
     - **Keine:** keine Hooks.
