@@ -1,5 +1,14 @@
 # Changelog
 
+## SemVer v5.4.0
+
+- 2027-01-02 (199fb83): feat: raise android app template to API level 36 with matching gradle plugin
+- 2027-01-02 (5c041e2): Merge pull request #37 from TGBox/claude/project-thread-m2ukdj
+- 2027-01-02 (6f4d42b): Merge pull request #36 from TGBox/claude/project-thread-0qdt59
+- 2027-01-02 (3700edd): feat: add git alias "cm" to every new project
+- 2027-01-02 (4a6b6db): feat: add Kotlin template for Android games with optional libGDX
+- 2026-12-31 (0a719c5): Merge pull request #35 from TGBox/fix-main-branch-rename
+
 ## SemVer v5.3.0
 
 - 2026-12-31 (82c422f): fix: fix main branch renaming not working

@@ -1184,7 +1184,7 @@ class TemplateManager:
             else:
                 ctx["min_sdk"] = str(ctx["min_sdk"])
             if ctx.get("target_sdk") in (None, ""):
-                ctx["target_sdk"] = "35"
+                ctx["target_sdk"] = "36"
             else:
                 ctx["target_sdk"] = str(ctx["target_sdk"])
 
