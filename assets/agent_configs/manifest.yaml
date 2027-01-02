@@ -139,6 +139,14 @@ rules:
     templates: ["android-app"]
     default: true
 
+  - id: "android_game_standards"
+    name: "Android-Spiele (Kotlin) Richtlinien"
+    description: "Spiellogik getrennt vom Rendering, ruckelfreie Spielschleife, virtuelle Auflösung, Touch-Eingabe, Lebenszyklus und libGDX-Ressourcen."
+    file: "rules/android_game_standards.md"
+    languages: ["Kotlin"]
+    templates: ["android-game"]
+    default: true
+
 skills:
   - id: "code-review"
     name: "Code-Review Skill"

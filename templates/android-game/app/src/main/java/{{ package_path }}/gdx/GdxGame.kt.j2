@@ -1,0 +1,101 @@
+package {{ application_id }}.gdx
+
+import com.badlogic.gdx.ApplicationAdapter
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.g2d.BitmapFont
+import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer
+import com.badlogic.gdx.math.Vector2
+import com.badlogic.gdx.utils.Align
+import com.badlogic.gdx.utils.ScreenUtils
+import com.badlogic.gdx.utils.viewport.FitViewport
+import {{ application_id }}.game.GameState
+import {{ application_id }}.game.GameTexts
+import kotlin.math.ceil
+
+/** Connects the game rules to libGDX: reads touches, advances the game and draws it. */
+class GdxGame(private val texts: GameTexts) : ApplicationAdapter() {
+    private val state = GameState()
+    private val touchPoint = Vector2()
+
+    private lateinit var viewport: FitViewport
+    private lateinit var shapes: ShapeRenderer
+    private lateinit var batch: SpriteBatch
+    private lateinit var font: BitmapFont
+
+    override fun create() {
+        viewport = FitViewport(GameState.WORLD_WIDTH, GameState.WORLD_HEIGHT)
+        shapes = ShapeRenderer()
+        batch = SpriteBatch()
+        // The built-in font is small. Replace it with your own font from assets/ for a sharper look.
+        font = BitmapFont()
+        font.region.texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        font.data.setScale(FONT_SCALE)
+    }
+
+    override fun resize(width: Int, height: Int) {
+        viewport.update(width, height, true)
+    }
+
+    override fun render() {
+        handleTouch()
+        state.update(Gdx.graphics.deltaTime)
+
+        ScreenUtils.clear(Color.BLACK)
+        viewport.apply()
+        drawShapes()
+        drawTexts()
+    }
+
+    override fun dispose() {
+        shapes.dispose()
+        batch.dispose()
+        font.dispose()
+    }
+
+    private fun handleTouch() {
+        if (state.isOver) {
+            if (Gdx.input.justTouched()) state.restart()
+        } else if (Gdx.input.isTouched) {
+            touchPoint.set(Gdx.input.x.toFloat(), Gdx.input.y.toFloat())
+            viewport.unproject(touchPoint)
+            state.moveTo(touchPoint.x, touchPoint.y)
+        }
+    }
+
+    private fun drawShapes() {
+        shapes.projectionMatrix = viewport.camera.combined
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        shapes.color = BACKGROUND_COLOR
+        shapes.rect(0f, 0f, GameState.WORLD_WIDTH, GameState.WORLD_HEIGHT)
+        shapes.color = COIN_COLOR
+        shapes.circle(state.coinX, state.coinY, GameState.COIN_RADIUS)
+        shapes.color = PLAYER_COLOR
+        shapes.circle(state.playerX, state.playerY, GameState.PLAYER_RADIUS)
+        shapes.end()
+    }
+
+    private fun drawTexts() {
+        val top = GameState.WORLD_HEIGHT - MARGIN
+        val width = GameState.WORLD_WIDTH - 2 * MARGIN
+        val seconds = ceil(state.timeLeft).toInt()
+        batch.projectionMatrix = viewport.camera.combined
+        batch.begin()
+        font.draw(batch, "${texts.score} ${state.score}", MARGIN, top)
+        font.draw(batch, "${texts.time} $seconds", MARGIN, top, width, Align.right, false)
+        if (state.isOver) {
+            font.draw(batch, texts.gameOver, MARGIN, GameState.WORLD_HEIGHT / 2, width, Align.center, false)
+        }
+        batch.end()
+    }
+
+    private companion object {
+        const val FONT_SCALE = 2f
+        const val MARGIN = 24f
+        val BACKGROUND_COLOR = Color.valueOf("182038")
+        val PLAYER_COLOR = Color.valueOf("40B4FF")
+        val COIN_COLOR = Color.valueOf("FFC828")
+    }
+}

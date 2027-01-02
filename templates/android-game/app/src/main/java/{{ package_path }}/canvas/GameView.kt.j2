@@ -1,0 +1,111 @@
+package {{ application_id }}.canvas
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.View
+import {{ application_id }}.game.GameState
+import {{ application_id }}.game.GameTexts
+import kotlin.math.ceil
+import kotlin.math.min
+
+/** Runs the game loop in step with the display and draws the game on an Android canvas. */
+@SuppressLint("ViewConstructor")
+class GameView(
+    context: Context,
+    private val texts: GameTexts,
+) : View(context), Choreographer.FrameCallback {
+    private val state = GameState()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = TEXT_SIZE }
+    private var running = false
+    private var lastFrameNanos = 0L
+
+    private var worldScale = 1f
+    private var offsetX = 0f
+    private var offsetY = 0f
+
+    fun resume() {
+        if (running) return
+        running = true
+        lastFrameNanos = 0L
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    fun pause() {
+        running = false
+        Choreographer.getInstance().removeFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (!running) return
+        if (lastFrameNanos != 0L) {
+            state.update((frameTimeNanos - lastFrameNanos) / NANOS_PER_SECOND)
+        }
+        lastFrameNanos = frameTimeNanos
+        invalidate()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        worldScale = min(w / GameState.WORLD_WIDTH, h / GameState.WORLD_HEIGHT)
+        offsetX = (w - GameState.WORLD_WIDTH * worldScale) / 2
+        offsetY = (h - GameState.WORLD_HEIGHT * worldScale) / 2
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val pressed = event.actionMasked == MotionEvent.ACTION_DOWN
+        if (!pressed && event.actionMasked != MotionEvent.ACTION_MOVE) return super.onTouchEvent(event)
+        if (state.isOver) {
+            if (pressed) state.restart()
+        } else {
+            state.moveTo((event.x - offsetX) / worldScale, (event.y - offsetY) / worldScale)
+        }
+        return true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        canvas.drawColor(Color.BLACK)
+        canvas.save()
+        canvas.translate(offsetX, offsetY)
+        canvas.scale(worldScale, worldScale)
+
+        paint.color = BACKGROUND_COLOR
+        canvas.drawRect(0f, 0f, GameState.WORLD_WIDTH, GameState.WORLD_HEIGHT, paint)
+        paint.color = COIN_COLOR
+        canvas.drawCircle(state.coinX, state.coinY, GameState.COIN_RADIUS, paint)
+        paint.color = PLAYER_COLOR
+        canvas.drawCircle(state.playerX, state.playerY, GameState.PLAYER_RADIUS, paint)
+        drawTexts(canvas)
+
+        canvas.restore()
+    }
+
+    private fun drawTexts(canvas: Canvas) {
+        paint.color = Color.WHITE
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText("${texts.score} ${state.score}", MARGIN, MARGIN + TEXT_SIZE, paint)
+        paint.textAlign = Paint.Align.RIGHT
+        val seconds = ceil(state.timeLeft).toInt()
+        canvas.drawText("${texts.time} $seconds", GameState.WORLD_WIDTH - MARGIN, MARGIN + TEXT_SIZE, paint)
+        if (state.isOver) {
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText(texts.gameOver, GameState.WORLD_WIDTH / 2, GameState.WORLD_HEIGHT / 2, paint)
+        }
+    }
+
+    private companion object {
+        const val NANOS_PER_SECOND = 1_000_000_000f
+        const val TEXT_SIZE = 36f
+        const val MARGIN = 24f
+        val BACKGROUND_COLOR = Color.rgb(24, 32, 56)
+        val PLAYER_COLOR = Color.rgb(64, 180, 255)
+        val COIN_COLOR = Color.rgb(255, 200, 40)
+    }
+}

@@ -1,0 +1,73 @@
+package {{ application_id }}
+
+{% if framework == "libgdx" %}
+import android.os.Bundle
+import android.view.WindowManager
+import com.badlogic.gdx.backends.android.AndroidApplication
+import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
+import {{ application_id }}.game.GameTexts
+import {{ application_id }}.gdx.GdxGame
+
+/** Starts the libGDX game in full screen. */
+class MainActivity : AndroidApplication() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val config = AndroidApplicationConfiguration().apply {
+            useImmersiveMode = true
+            useAccelerometer = false
+            useCompass = false
+        }
+        initialize(GdxGame(loadTexts()), config)
+    }
+{% else %}
+import android.app.Activity
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import {{ application_id }}.canvas.GameView
+import {{ application_id }}.game.GameTexts
+
+/** Shows the game view in full screen and pauses it together with the activity. */
+class MainActivity : Activity() {
+    private lateinit var gameView: GameView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        gameView = GameView(this, loadTexts())
+        setContentView(gameView)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gameView.resume()
+    }
+
+    override fun onPause() {
+        gameView.pause()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.getInsetsController(window, gameView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+{% endif %}
+
+    private fun loadTexts() = GameTexts(
+        score = getString(R.string.score_label),
+        time = getString(R.string.time_label),
+        gameOver = getString(R.string.game_over),
+    )
+}

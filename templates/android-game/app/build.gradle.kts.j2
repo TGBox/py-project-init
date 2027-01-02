@@ -1,0 +1,125 @@
+import java.util.Properties
+{% if framework == "libgdx" %}
+import javax.inject.Inject
+{% endif %}
+
+plugins {
+    alias(libs.plugins.android.application)
+}
+{% if framework == "libgdx" %}
+
+/** Unpacks the native libGDX libraries into one folder per processor architecture. */
+abstract class ExtractGdxNatives @Inject constructor(
+    private val archives: ArchiveOperations,
+    private val files: FileSystemOperations,
+) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val nativeJars: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun extract() {
+        files.sync {
+            nativeJars.forEach { jar ->
+                from(archives.zipTree(jar)) {
+                    include("*.so")
+                    into(jar.nameWithoutExtension.substringAfter("-natives-"))
+                }
+            }
+            into(outputDir)
+        }
+    }
+}
+
+val gdxNatives = configurations.create("gdxNatives")
+
+val extractGdxNatives = tasks.register<ExtractGdxNatives>("extractGdxNatives") {
+    nativeJars.from(gdxNatives)
+}
+{% endif %}
+
+android {
+    namespace = "{{ application_id }}"
+    compileSdk = {{ target_sdk }}
+
+    defaultConfig {
+        applicationId = "{{ application_id }}"
+        minSdk = {{ min_sdk }}
+        targetSdk = {{ target_sdk }}
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.isFile) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+    val releaseStorePath = keystoreProps.getProperty("storeFile") ?: System.getenv("ANDROID_KEYSTORE_PATH")
+    val releaseStorePassword = keystoreProps.getProperty("storePassword") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = keystoreProps.getProperty("keyAlias") ?: System.getenv("ANDROID_KEY_ALIAS")
+    val releaseKeyPassword = keystoreProps.getProperty("keyPassword") ?: System.getenv("ANDROID_KEY_PASSWORD")
+
+    if (!releaseStorePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+    ) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseStorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+base {
+    archivesName.set("{{ project_name | strlit | replace("$", "\\$") }}-v${android.defaultConfig.versionName}")
+}
+{% if framework == "libgdx" %}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(extractGdxNatives, ExtractGdxNatives::outputDir)
+    }
+}
+{% endif %}
+
+dependencies {
+{% if framework == "libgdx" %}
+    implementation(libs.gdx.core)
+    implementation(libs.gdx.backend.android)
+    listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64").forEach { abi ->
+        add(gdxNatives.name, variantOf(libs.gdx.platform) { classifier("natives-$abi") })
+    }
+{% else %}
+    implementation(libs.androidx.core.ktx)
+{% endif %}
+{% if enable_tests %}
+
+    testImplementation(libs.junit)
+{% endif %}
+}

@@ -1,0 +1,49 @@
+package {{ application_id }}.game
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class GameStateTest {
+    private val state = GameState(Random(1))
+
+    private fun advance(steps: Int) = repeat(steps) { state.update(GameState.MAX_DELTA_SECONDS) }
+
+    @Test
+    fun player_staysInsideTheWorld() {
+        state.moveTo(-500f, 99_999f)
+        advance(30)
+
+        assertEquals(GameState.PLAYER_RADIUS, state.playerX, 0.01f)
+        assertEquals(GameState.WORLD_HEIGHT - GameState.PLAYER_RADIUS, state.playerY, 0.01f)
+    }
+
+    @Test
+    fun reachingCoin_increasesScore() {
+        state.moveTo(state.coinX, state.coinY)
+        advance(30)
+
+        assertTrue(state.score >= 1)
+    }
+
+    @Test
+    fun longFrame_isShortened() {
+        state.update(10f)
+
+        assertEquals(GameState.ROUND_SECONDS - GameState.MAX_DELTA_SECONDS, state.timeLeft, 0.001f)
+    }
+
+    @Test
+    fun round_endsAndCanBeRestarted() {
+        advance(302)
+        assertTrue(state.isOver)
+
+        state.restart()
+
+        assertFalse(state.isOver)
+        assertEquals(0, state.score)
+        assertEquals(GameState.ROUND_SECONDS, state.timeLeft, 0f)
+    }
+}

@@ -264,7 +264,7 @@ def compute_icon_context(
         else:
             ctx["app_icon_png"] = f"assets/{safe_name}.png"
             ctx["app_icon_godot_path"] = f"assets/{safe_name}.png"
-    elif template_id == "android-app":
+    elif template_id in ("android-app", "android-game"):
         ctx["app_icon_png"] = "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
     elif template_id in ("web-frontend", "ghostscript-wasm", "web-fullstack"):
         if ext == ".svg":
@@ -335,7 +335,7 @@ def get_planned_icon_entries(
         else:
             entries[f"assets/{safe_name}.png"] = "Godot App-Icon (PNG, 256×256)"
         entries[f"assets/{safe_name}.ico"] = "App-Icon (ICO, Multi-Resolution)"
-    elif template_id == "android-app":
+    elif template_id in ("android-app", "android-game"):
         for mipmap_dir, size in ANDROID_MIPMAP_SIZES.items():
             entries[f"app/src/main/res/{mipmap_dir}/ic_launcher.png"] = (
                 f"Android Launcher-Icon ({size}×{size} PNG)"
@@ -440,7 +440,7 @@ def write_project_icon_files(
         ico_dst = target_dir / "assets" / f"{safe_name}.ico"
         _write_ico(ico_dst, source_path, ext, image)
         _record(ico_dst)
-    elif template_id == "android-app":
+    elif template_id in ("android-app", "android-game"):
         for mipmap_dir, size in ANDROID_MIPMAP_SIZES.items():
             dst = target_dir / "app" / "src" / "main" / "res" / mipmap_dir / "ic_launcher.png"
             _write_png(dst, image, size)

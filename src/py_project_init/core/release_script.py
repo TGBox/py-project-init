@@ -27,6 +27,7 @@ RELEASE_SUPPORTED_TEMPLATES: frozenset[str] = frozenset(
         "godot-game",
         "unity-game",
         "android-app",
+        "android-game",
     }
 )
 
@@ -139,7 +140,7 @@ def get_release_script_config(template_id: str, context: dict[str, Any]) -> dict
         config.update(build_kind="godot", version_source="godot")
     elif template_id == "unity-game":
         config.update(build_kind="unity", version_source="unity")
-    elif template_id == "android-app":
+    elif template_id in ("android-app", "android-game"):
         config.update(build_kind="android_gradle", version_source="android_gradle")
 
     return config

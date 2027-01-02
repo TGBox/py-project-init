@@ -1,0 +1,25 @@
+[versions]
+agp = "9.5.3"
+{% if framework == "libgdx" %}
+gdx = "1.14.2"
+{% else %}
+coreKtx = "1.17.0"
+{% endif %}
+{% if enable_tests %}
+junit = "4.13.2"
+{% endif %}
+
+[libraries]
+{% if framework == "libgdx" %}
+gdx-core = { group = "com.badlogicgames.gdx", name = "gdx", version.ref = "gdx" }
+gdx-backend-android = { group = "com.badlogicgames.gdx", name = "gdx-backend-android", version.ref = "gdx" }
+gdx-platform = { group = "com.badlogicgames.gdx", name = "gdx-platform", version.ref = "gdx" }
+{% else %}
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+{% endif %}
+{% if enable_tests %}
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+{% endif %}
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

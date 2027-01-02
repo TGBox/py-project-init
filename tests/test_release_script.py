@@ -41,6 +41,7 @@ EXPECTED_SUPPORTED = {
     "godot-game",
     "unity-game",
     "android-app",
+    "android-game",
 }
 
 EXPECTED_UNSUPPORTED = {
@@ -195,7 +196,7 @@ class TestReleaseScript(unittest.TestCase):
             check_cmd = (
                 "$errors = @(); "
                 f"$files = @(Get-ChildItem -LiteralPath '{escaped_dir}' -Filter '*-release.ps1' -File); "
-                "if ($files.Count -ne 13) { Write-Error \"Expected 13 files, got $($files.Count)\"; exit 2 } "
+                "if ($files.Count -ne 14) { Write-Error \"Expected 14 files, got $($files.Count)\"; exit 2 } "
                 "foreach ($f in $files) { "
                 "$tokens = $null; $parseErrs = $null; "
                 "[void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$parseErrs); "
@@ -212,7 +213,7 @@ class TestReleaseScript(unittest.TestCase):
                 errors="replace",
             )
             self.assertEqual(res.returncode, 0, msg=f"PowerShell parse errors:\n{res.stderr}\n{res.stdout}")
-            self.assertIn("PARSED:13", res.stdout)
+            self.assertIn("PARSED:14", res.stdout)
 
     def test_powershell_dry_run_github_and_gitlab_remotes(self):
         """Executes scripts/release.ps1 -DryRun -Yes against dummy GitHub and GitLab remotes."""
